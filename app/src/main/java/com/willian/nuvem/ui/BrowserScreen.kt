@@ -53,6 +53,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -87,7 +88,8 @@ fun BrowserScreen(
     ctl: BrowserController,
     onExit: () -> Unit,
     onOpen: (CloudFile) -> Unit,
-    onTrash: () -> Unit
+    onTrash: () -> Unit,
+    onReLogin: (() -> Unit)? = null
 ) {
     LaunchedEffect(ctl) {
         if (!ctl.started) {
@@ -242,6 +244,9 @@ fun BrowserScreen(
                         Icon(Icons.Filled.Warning, null, tint = MaterialTheme.colorScheme.error)
                         Text(err, color = MaterialTheme.colorScheme.error)
                         Button(onClick = { ctl.load() }) { Text("Tentar de novo") }
+                        if (onReLogin != null) {
+                            OutlinedButton(onClick = onReLogin) { Text("Entrar novamente nesta conta") }
+                        }
                     }
                     ctl.loading && list.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                     list.isEmpty() -> Text(

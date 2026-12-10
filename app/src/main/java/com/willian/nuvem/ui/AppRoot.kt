@@ -36,7 +36,10 @@ fun AppRoot(vm: AppViewModel, onAdd: (Provider) -> Unit) {
                 ctl = vm.browser(s.account),
                 onExit = { vm.pop() },
                 onOpen = { vm.push(Screen.Viewer(s.account, it)) },
-                onTrash = { vm.push(Screen.Trash(s.account)) }
+                onTrash = { vm.push(Screen.Trash(s.account)) },
+                onReLogin = if (s.account.provider == Provider.GOOGLE || s.account.provider == Provider.ONEDRIVE) {
+                    { onAdd(s.account.provider) }
+                } else null
             )
             is Screen.Trash -> TrashScreen(
                 account = s.account,

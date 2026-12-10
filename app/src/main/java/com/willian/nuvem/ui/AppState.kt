@@ -97,8 +97,8 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
             val base = searchResults
                 ?: if (query.isBlank()) items else items.filter { it.name.contains(query.trim(), ignoreCase = true) }
             val cmp: Comparator<CloudFile> = when (sort) {
-                SortBy.NAME_ASC -> compareBy<CloudFile> { it.name.lowercase() }
-                SortBy.NAME_DESC -> compareByDescending<CloudFile> { it.name.lowercase() }
+                SortBy.NAME_ASC -> Comparator<CloudFile> { x, y -> naturalCompare(x.name, y.name) }
+                SortBy.NAME_DESC -> Comparator<CloudFile> { x, y -> naturalCompare(y.name, x.name) }
                 SortBy.DATE_NEW -> compareByDescending<CloudFile> { it.modified }
                 SortBy.DATE_OLD -> compareBy<CloudFile> { it.modified }
                 SortBy.SIZE_BIG -> compareByDescending<CloudFile> { it.size }
@@ -363,6 +363,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     Nuvem.forget(id)
                     Nuvem.accounts.remove(id)
                     message = "Essa conta já estava cadastrada. Login renovado."
+                    browsers[existing.id]?.let { it.load(); it.loadQuota() }
                 } else {
                     Nuvem.accounts.upsert(Account(id, p, name, email), null)
                     message = "Conta adicionada: $email"
@@ -407,4 +408,33 @@ fun Context.findActivity(): android.app.Activity? {
         c = c.baseContext
     }
     return null
+}
+
+/** Ordem "natural": números dentro do nome contam pelo valor (2 antes de 10) e maiúsculas não importam. */
+fun naturalCompare(a: String, b: String): Int {
+    var i = 0
+    var j = 0
+    while (i < a.length && j < b.length) {
+        val ca = a[i]
+        val cb = b[j]
+        if (ca.isDigit() && cb.isDigit()) {
+            var ei = i
+            while (ei < a.length && a[ei].isDigit()) ei++
+            var ej = j
+            while (ej < b.length && b[ej].isDigit()) ej++
+            val na = a.substring(i, ei).trimStart('0')
+            val nb = b.substring(j, ej).trimStart('0')
+            if (na.length != nb.length) return na.length - nb.length
+            val c = na.compareTo(nb)
+            if (c != 0) return c
+            i = ei
+            j = ej
+        } else {
+            val c = ca.lowercaseChar().compareTo(cb.lowercaseChar())
+            if (c != 0) return c
+            i++
+            j++
+        }
+    }
+    return (a.length - i) - (b.length - j)
 }
