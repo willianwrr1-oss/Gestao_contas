@@ -15,6 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.willian.nuvem.update.UpdateManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -29,6 +32,8 @@ fun AppRoot(vm: AppViewModel, onAdd: (Provider) -> Unit) {
             vm.message = null
         }
     }
+    // Busca automática de atualização: ao abrir o app e ao voltar para ele (só se estiver na hora).
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { UpdateManager.autoCheckIfDue() }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         when (val s = vm.nav.last()) {
             is Screen.Home -> HomeScreen(vm, onAdd)
@@ -41,6 +46,7 @@ fun AppRoot(vm: AppViewModel, onAdd: (Provider) -> Unit) {
                     { onAdd(s.account.provider) }
                 } else null
             )
+            is Screen.Update -> UpdateScreen(onBack = { vm.pop() })
             is Screen.Trash -> TrashScreen(
                 account = s.account,
                 onBack = { vm.pop() },

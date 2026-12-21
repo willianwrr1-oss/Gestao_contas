@@ -69,6 +69,7 @@ object Nuvem {
         accounts = AccountStore(app)
         positions = PositionStore(app)
         prefs = app.getSharedPreferences("ui", Context.MODE_PRIVATE)
+        com.willian.nuvem.update.UpdateManager.init(app)
         cleanCache()
     }
 

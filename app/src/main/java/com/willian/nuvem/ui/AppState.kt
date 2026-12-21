@@ -34,6 +34,7 @@ sealed interface Screen {
     data class Browser(val account: Account) : Screen
     data class Trash(val account: Account) : Screen
     data class Viewer(val account: Account, val file: CloudFile) : Screen
+    data object Update : Screen
 }
 
 enum class SortBy(val label: String) {

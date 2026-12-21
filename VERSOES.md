@@ -1,0 +1,13 @@
+# Histórico de versões do Nuvem
+
+A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo dele
+aparece como "O que mudou" na tela Atualização e na Release do GitHub.
+Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
+
+## 1.1.0
+- Nova tela Atualização: verifica e instala versões novas direto pelo app.
+- Selo no ícone quando há versão nova; busca automática opcional.
+- Ordem natural dos nomes (2 antes de 10) e retorno à posição ao voltar de uma pasta.
+
+## 1.0.0
+- Primeira versão: Mega, OneDrive, Google Drive e arquivos do celular.

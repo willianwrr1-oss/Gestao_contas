@@ -17,6 +17,15 @@ val googleScheme = if (googleClientId.endsWith(".apps.googleusercontent.com"))
     "com.googleusercontent.apps." + googleClientId.removeSuffix(".apps.googleusercontent.com")
 else "com.googleusercontent.apps.naoconfigurado"
 
+// Versão do app: fonte única = primeiro título "## x.y.z" do arquivo VERSOES.md (raiz do repositório).
+val appVersionName: String = rootProject.file("VERSOES.md").takeIf { it.exists() }
+    ?.readLines()
+    ?.firstNotNullOfOrNull { Regex("^##\\s+v?(\\d+(\\.\\d+)*)").find(it)?.groupValues?.get(1) }
+    ?: "1.0.0"
+// versionCode: minutos desde 1970. O workflow envia em VERSION_CODE; sempre cresce a cada build.
+val appVersionCode: Int = (System.getenv("VERSION_CODE")?.toLongOrNull()
+    ?: (System.currentTimeMillis() / 60000L)).toInt()
+
 android {
     namespace = "com.willian.nuvem"
     compileSdk = 34
@@ -25,8 +34,8 @@ android {
         applicationId = "com.willian.nuvem"
         minSdk = 30
         targetSdk = 34
-        versionCode = maxOf(1, (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt())
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$googleClientId\"")
         buildConfigField("String", "MS_CLIENT_ID", "\"$msClientId\"")

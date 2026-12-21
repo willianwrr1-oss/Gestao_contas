@@ -1,0 +1,3 @@
+Arquivos NOVOS: VERSOES.md, update_paths.xml, UpdateFileProvider.kt, update/UpdateManager.kt, ui/UpdateScreen.kt
+Os demais substituem os existentes, no mesmo caminho do repositório.
+Não mexa em app/nuvem.jks (chave de assinatura).

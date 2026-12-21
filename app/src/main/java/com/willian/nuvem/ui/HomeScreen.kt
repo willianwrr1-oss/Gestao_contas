@@ -112,6 +112,7 @@ fun HomeScreen(vm: AppViewModel, onAdd: (Provider) -> Unit) {
             TopAppBar(
                 title = { Text("Minhas nuvens", fontWeight = FontWeight.SemiBold) },
                 actions = {
+                    IconButton(onClick = { vm.push(Screen.Update) }) { UpdateIconBadge() }
                     IconButton(onClick = { vm.toggleLock() }) {
                         Icon(
                             if (vm.lockOn) Icons.Filled.Lock else Icons.Filled.LockOpen,
