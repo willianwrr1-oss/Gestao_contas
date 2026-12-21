@@ -126,7 +126,7 @@ object UpdateManager {
 
     // ---- configuração da busca automática -------------------------------------------------------
 
-    fun setMode(m: Int) {
+    fun chooseMode(m: Int) {
         mode = m
         sp.edit().putInt("mode", m).apply()
     }

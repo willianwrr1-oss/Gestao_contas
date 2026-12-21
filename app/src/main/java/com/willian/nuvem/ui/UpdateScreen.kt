@@ -235,10 +235,10 @@ fun UpdateScreen(onBack: () -> Unit) {
                     val opts = listOf("Só quando eu pedir", "Toda vez que abrir o app", "Uma vez por dia", "Uma vez por semana")
                     opts.forEachIndexed { i, label ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { UpdateManager.setMode(i) },
+                            Modifier.fillMaxWidth().clickable { UpdateManager.chooseMode(i) },
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(selected = UpdateManager.mode == i, onClick = { UpdateManager.setMode(i) })
+                            RadioButton(selected = UpdateManager.mode == i, onClick = { UpdateManager.chooseMode(i) })
                             Text(label)
                         }
                     }
