@@ -8,7 +8,10 @@ import android.media.ExifInterface
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +40,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -129,7 +134,16 @@ private fun readExif(f: File, name: String): ExifResult {
 }
 
 @Composable
-fun ImageViewerUi(f: File, name: String, onPrev: (() -> Unit)?, onNext: (() -> Unit)?) {
+fun ImageViewerUi(
+    f: File,
+    name: String,
+    onPrev: (() -> Unit)?,
+    onNext: (() -> Unit)?,
+    onSlideNext: (() -> Unit)? = onNext
+) {
+    val prev by rememberUpdatedState(onPrev)
+    val next by rememberUpdatedState(onNext)
+    var swipe by remember { mutableFloatStateOf(0f) }
     val ctx = LocalContext.current
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -141,7 +155,7 @@ fun ImageViewerUi(f: File, name: String, onPrev: (() -> Unit)?, onNext: (() -> U
     LaunchedEffect(slide, f.path) {
         if (slide) {
             delay(4000)
-            if (onNext != null) onNext() else SlideshowState.on = false
+            if (onSlideNext != null) onSlideNext() else SlideshowState.on = false
         }
     }
 
@@ -173,22 +187,47 @@ fun ImageViewerUi(f: File, name: String, onPrev: (() -> Unit)?, onNext: (() -> U
                     )
                 }
                 .pointerInput(Unit) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        scale = (scale * zoom).coerceIn(1f, 8f)
-                        if (scale <= 1f) {
-                            offset = Offset.Zero
-                        } else {
-                            val mx = size.width * (scale - 1f) / 2f
-                            val my = size.height * (scale - 1f) / 2f
-                            val n = offset + pan
-                            offset = Offset(n.x.coerceIn(-mx, mx), n.y.coerceIn(-my, my))
-                        }
+                    // Sem zoom: deslizar para os lados troca a foto. Com zoom: o dedo move a imagem.
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var fingers = 1
+                        var moved = Offset.Zero
+                        var dragging = false
+                        do {
+                            val ev = awaitPointerEvent()
+                            val count = ev.changes.count { it.pressed }
+                            if (count > fingers) fingers = count
+                            if (count == 0) break
+                            val pan = ev.calculatePan()
+                            moved += pan
+                            if (!dragging && (count > 1 || moved.getDistance() > viewConfiguration.touchSlop)) dragging = true
+                            if (dragging) {
+                                if (count > 1) scale = (scale * ev.calculateZoom()).coerceIn(1f, 8f)
+                                if (scale > 1.001f) {
+                                    swipe = 0f
+                                    val mx = size.width * (scale - 1f) / 2f
+                                    val my = size.height * (scale - 1f) / 2f
+                                    val n = offset + pan
+                                    offset = Offset(n.x.coerceIn(-mx, mx), n.y.coerceIn(-my, my))
+                                } else {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                    swipe = if (fingers == 1 && kotlin.math.abs(moved.x) > kotlin.math.abs(moved.y)) moved.x else 0f
+                                }
+                                ev.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        } while (ev.changes.any { it.pressed })
+
+                        val limit = 60.dp.toPx()
+                        if (fingers == 1 && swipe < -limit && next != null) next?.invoke()
+                        else if (fingers == 1 && swipe > limit && prev != null) prev?.invoke()
+                        else swipe = 0f
                     }
                 }
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                    translationX = offset.x
+                    translationX = offset.x + swipe
                     translationY = offset.y
                 }
         )

@@ -52,6 +52,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +65,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -130,7 +132,10 @@ fun ViewerScreen(
     onMessage: (String) -> Unit,
     position: String? = null,
     onPrev: (() -> Unit)? = null,
-    onNext: (() -> Unit)? = null
+    onNext: (() -> Unit)? = null,
+    strip: List<CloudFile> = emptyList(),
+    onSelect: (CloudFile) -> Unit = {},
+    onSlideNext: (() -> Unit)? = null
 ) {
     val back = { SlideshowState.on = false; onBack() }
     BackHandler(onBack = back)
@@ -142,12 +147,21 @@ fun ViewerScreen(
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val immersive = kind == FileKind.VIDEO && landscape
     ImmersiveEffect(immersive)
+    val dark = kind == FileKind.IMAGE || kind == FileKind.VIDEO
+    if (dark) DarkSystemBars()
+    val barColors = if (dark) TopAppBarDefaults.topAppBarColors(
+        containerColor = androidx.compose.ui.graphics.Color.Black,
+        titleContentColor = androidx.compose.ui.graphics.Color.White,
+        navigationIconContentColor = androidx.compose.ui.graphics.Color.White,
+        actionIconContentColor = androidx.compose.ui.graphics.Color.White
+    ) else TopAppBarDefaults.topAppBarColors()
 
     Scaffold(
         containerColor = if (kind == FileKind.VIDEO || kind == FileKind.IMAGE) androidx.compose.ui.graphics.Color.Black else MaterialTheme.colorScheme.background,
         topBar = {
             if (!immersive && !inPip) {
                 TopAppBar(
+                    colors = barColors,
                     title = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
                     actions = {
@@ -182,11 +196,12 @@ fun ViewerScreen(
             }
         }
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        Column(Modifier.padding(pad).fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             when (kind) {
                 FileKind.AUDIO, FileKind.VIDEO -> MediaContent(account, file, kind, onPrev, onNext, immersive, inPip, back)
                 FileKind.IMAGE, FileKind.PDF, FileKind.TEXT, FileKind.DOCX, FileKind.XLSX, FileKind.PPTX ->
-                    CachedContent(provider, file, kind, onPrev, onNext)
+                    CachedContent(provider, file, kind, onPrev, onNext, onSlideNext)
                 else -> Column(
                     Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -208,6 +223,8 @@ fun ViewerScreen(
                     }) { Text("Abrir em outro app") }
                 }
             }
+        }
+        if (strip.isNotEmpty() && !immersive && !inPip) MediaStrip(account, strip, file.id, onSelect)
         }
     }
 }
@@ -304,7 +321,7 @@ private fun MediaContent(
     }
 
     if (kind == FileKind.VIDEO) {
-        VideoPlayerUi(controller, file.name, file.size, immersive, inPip, onBack)
+        VideoPlayerUi(controller, file.name, file.size, immersive, inPip, onBack, onPrev, onNext)
     } else {
         val info = rememberPlaybackInfo(controller)
         // Ao terminar uma música, passa para a próxima da pasta (se houver).
@@ -321,7 +338,14 @@ private fun MediaContent(
 // ---- imagem, PDF, texto e Office -----------------------------------------------------------------
 
 @Composable
-private fun CachedContent(provider: CloudProvider, file: CloudFile, kind: FileKind, onPrev: (() -> Unit)?, onNext: (() -> Unit)?) {
+private fun CachedContent(
+    provider: CloudProvider,
+    file: CloudFile,
+    kind: FileKind,
+    onPrev: (() -> Unit)?,
+    onNext: (() -> Unit)?,
+    onSlideNext: (() -> Unit)?
+) {
     var progress by remember { mutableStateOf<Float?>(null) }
     val state by produceState<LoadState>(LoadState.Loading, file.id) {
         value = try {
@@ -331,15 +355,21 @@ private fun CachedContent(provider: CloudProvider, file: CloudFile, kind: FileKi
         }
     }
     when (val s = state) {
-        is LoadState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        is LoadState.Loading -> Box(
+            Modifier.fillMaxSize().then(if (kind == FileKind.IMAGE) Modifier.swipeNav(onPrev, onNext) else Modifier),
+            contentAlignment = Alignment.Center
+        ) {
             val p = progress
             if (p != null) CircularProgressIndicator(progress = { p }) else CircularProgressIndicator()
         }
-        is LoadState.Failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        is LoadState.Failed -> Box(
+            Modifier.fillMaxSize().then(if (kind == FileKind.IMAGE) Modifier.swipeNav(onPrev, onNext) else Modifier),
+            contentAlignment = Alignment.Center
+        ) {
             Text(s.msg, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
         }
         is LoadState.Ready -> when (kind) {
-            FileKind.IMAGE -> ImageViewerUi(s.file, file.name, onPrev, onNext)
+            FileKind.IMAGE -> ImageViewerUi(s.file, file.name, onPrev, onNext, onSlideNext)
             FileKind.PDF -> PdfContent(s.file)
             FileKind.TEXT -> TextContent(s.file)
             FileKind.DOCX -> OfficeLines(s.file, FileKind.DOCX)

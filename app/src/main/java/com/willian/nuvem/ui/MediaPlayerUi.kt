@@ -322,8 +322,12 @@ fun VideoPlayerUi(
     fileSize: Long,
     immersive: Boolean,
     inPip: Boolean,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onPrev: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null
 ) {
+    val prev by rememberUpdatedState(onPrev)
+    val next by rememberUpdatedState(onNext)
     val ctx = LocalContext.current
     val act = ctx.findActivity()
     val ctl by rememberUpdatedState(controller)
@@ -480,10 +484,13 @@ fun VideoPlayerUi(
                     var mode = 0
                     var tx = 0f
                     var ty = 0f
+                    var fingers = 1
+                    var swipeX = 0f
                     do {
                         val ev = awaitPointerEvent()
                         val pressed = ev.changes.count { it.pressed }
                         if (pressed >= 2) {
+                            fingers = pressed
                             mode = 1
                             scale = (scale * ev.calculateZoom()).coerceIn(1f, 5f)
                             offset = clampOffset(offset + ev.calculatePan(), scale, size)
@@ -496,7 +503,12 @@ fun VideoPlayerUi(
                                     tx += d.x
                                     ty += d.y
                                     if (abs(ty) > slop && abs(ty) > abs(tx)) mode = if (scale > 1.01f) 1 else 2
-                                    else if (abs(tx) > slop) mode = if (scale > 1.01f) 1 else 3
+                                    else if (abs(tx) > slop) { mode = if (scale > 1.01f) 1 else 3; if (mode == 3) tx -= d.x }
+                                }
+                                // mode 3 = arrasto horizontal sem zoom: troca de arquivo ao soltar
+                                if (mode == 3) {
+                                    swipeX += d.x
+                                    ch.consume()
                                 }
                                 if (mode == 1 && scale > 1.01f) {
                                     offset = clampOffset(offset + d, scale, size)
@@ -508,6 +520,10 @@ fun VideoPlayerUi(
                             }
                         }
                     } while (ev.changes.any { it.pressed })
+                    if (mode == 3 && fingers == 1) {
+                        val total = tx + swipeX
+                        if (total < -60.dp.toPx()) next?.invoke() else if (total > 60.dp.toPx()) prev?.invoke()
+                    }
                     if (scale <= 1.01f) {
                         scale = 1f
                         offset = Offset.Zero

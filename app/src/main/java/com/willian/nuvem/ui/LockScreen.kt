@@ -27,7 +27,7 @@ fun LockScreen(onUnlock: () -> Unit) {
     ) {
         Icon(Icons.Filled.Lock, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(16.dp))
-        Text("Nuvem bloqueado", style = MaterialTheme.typography.titleLarge)
+        Text("Next Drive bloqueado", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(24.dp))
         Button(onClick = onUnlock) { Text("Desbloquear") }
     }

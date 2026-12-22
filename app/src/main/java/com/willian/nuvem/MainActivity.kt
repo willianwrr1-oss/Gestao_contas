@@ -25,12 +25,14 @@ import com.willian.nuvem.provider.OAuthConfig
 import com.willian.nuvem.ui.AppRoot
 import com.willian.nuvem.ui.AppViewModel
 import com.willian.nuvem.ui.NuvemTheme
+import com.willian.nuvem.ui.SplashScreen
 import net.openid.appauth.AuthState
 import net.openid.appauth.AuthorizationException
 import net.openid.appauth.AuthorizationResponse
 
 class MainActivity : FragmentActivity() {
     private var locked by mutableStateOf(false)
+    private var splash by mutableStateOf(false)
     private var prompting = false
     private var firstStart = true
     private var lastStop = 0L
@@ -53,9 +55,14 @@ class MainActivity : FragmentActivity() {
         ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
 
         locked = shouldLock()
+        splash = savedInstanceState == null
         setContent {
             NuvemTheme(vm.themeMode) {
-                if (locked) LockScreen(onUnlock = ::authenticate) else AppRoot(vm, ::startLogin)
+                when {
+                    splash -> SplashScreen { if (splash) { splash = false; if (locked) authenticate() } }
+                    locked -> LockScreen(onUnlock = ::authenticate)
+                    else -> AppRoot(vm, ::startLogin)
+                }
             }
         }
     }
@@ -71,7 +78,7 @@ class MainActivity : FragmentActivity() {
         // Volta do segundo plano depois de mais de 30 s: pede de novo.
         if (!firstStart && SystemClock.elapsedRealtime() - lastStop > 30_000 && shouldLock()) locked = true
         firstStart = false
-        if (locked) authenticate()
+        if (locked && !splash) authenticate()
     }
 
     override fun onStop() {
@@ -96,7 +103,7 @@ class MainActivity : FragmentActivity() {
             }
         )
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Nuvem")
+            .setTitle("Next Drive")
             .setSubtitle("Confirme com sua digital ou a senha do celular")
             .setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
             .build()

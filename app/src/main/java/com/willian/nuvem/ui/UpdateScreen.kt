@@ -209,7 +209,7 @@ fun UpdateScreen(onBack: () -> Unit) {
 
                         if (UpdateManager.needPermissionHint) {
                             Text(
-                                "Para o app se atualizar, ative \"Permitir desta fonte\" para o Nuvem na tela que abriu e volte aqui para tocar em Atualizar agora de novo.",
+                                "Para o app se atualizar, ative \"Permitir desta fonte\" para o Next Drive na tela que abriu e volte aqui para tocar em Atualizar agora de novo.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )

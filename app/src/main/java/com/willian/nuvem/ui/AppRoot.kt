@@ -21,7 +21,11 @@ import com.willian.nuvem.update.UpdateManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.willian.nuvem.data.CloudFile
+import com.willian.nuvem.data.FileKind
+import com.willian.nuvem.data.FileTypes
 import com.willian.nuvem.data.Provider
+import com.willian.nuvem.data.Recents
 
 @Composable
 fun AppRoot(vm: AppViewModel, onAdd: (Provider) -> Unit) {
@@ -47,6 +51,7 @@ fun AppRoot(vm: AppViewModel, onAdd: (Provider) -> Unit) {
                 } else null
             )
             is Screen.Update -> UpdateScreen(onBack = { vm.pop() })
+            is Screen.Recent -> RecentScreen(onBack = { vm.pop() }, onOpen = { a, f -> vm.push(Screen.Viewer(a, f)) })
             is Screen.Trash -> TrashScreen(
                 account = s.account,
                 onBack = { vm.pop() },
@@ -55,18 +60,29 @@ fun AppRoot(vm: AppViewModel, onAdd: (Provider) -> Unit) {
             )
             is Screen.Viewer -> {
                 val files = remember(s.file.id) { vm.browser(s.account).visible.filter { !it.isFolder } }
-                val idx = files.indexOfFirst { it.id == s.file.id }
+                // Fotos e vídeos navegam só entre si; os demais formatos, entre todos os arquivos.
+                val media = files.filter { isMedia(it) }
+                val list = if (isMedia(s.file)) media else files
+                val idx = list.indexOfFirst { it.id == s.file.id }
+                fun open(f: CloudFile) = vm.replaceTop(Screen.Viewer(s.account, f))
                 fun go(i: Int): (() -> Unit)? =
-                    if (idx < 0) null else files.getOrNull(i)?.let { f -> { vm.replaceTop(Screen.Viewer(s.account, f)) } }
+                    if (idx < 0) null else list.getOrNull(i)?.let { f -> { open(f) } }
+                val nextPhoto: (() -> Unit)? =
+                    if (idx < 0) null else list.drop(idx + 1).firstOrNull { FileTypes.kind(it) == FileKind.IMAGE }
+                        ?.let { f -> { open(f) } }
+                LaunchedEffect(s.file.id) { Recents.add(s.account.id, s.file) }
                 key(s.file.id) {
                     ViewerScreen(
                         account = s.account,
                         file = s.file,
                         onBack = { vm.pop() },
                         onMessage = { vm.message = it },
-                        position = if (idx >= 0) "${idx + 1}/${files.size}" else null,
+                        position = if (idx >= 0) "${idx + 1}/${list.size}" else null,
                         onPrev = go(idx - 1),
-                        onNext = go(idx + 1)
+                        onNext = go(idx + 1),
+                        strip = if (isMedia(s.file) && idx >= 0 && list.size > 1) list else emptyList(),
+                        onSelect = { open(it) },
+                        onSlideNext = nextPhoto
                     )
                 }
             }
@@ -75,3 +91,6 @@ fun AppRoot(vm: AppViewModel, onAdd: (Provider) -> Unit) {
         if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter).statusBarsPadding())
     }
 }
+
+private fun isMedia(f: CloudFile): Boolean =
+    FileTypes.kind(f).let { it == FileKind.IMAGE || it == FileKind.VIDEO }
