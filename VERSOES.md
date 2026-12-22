@@ -4,6 +4,11 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.8.0
+- Fotos antigas: Restaurar (tira o amarelado, recupera o contraste e suaviza o granulado).
+- Colorir com IA no próprio celular, com controle de intensidade. O modelo é baixado uma vez.
+- As duas opções ficam na aba Filtros do editor.
+
 ## 1.7.0
 - Editor de fotos: botão Editar na tela da foto.
 - Cortar, girar, espelhar e endireitar.

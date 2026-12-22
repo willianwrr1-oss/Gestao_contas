@@ -36,6 +36,8 @@ android {
         targetSdk = 34
         versionCode = appVersionCode
         versionName = appVersionName
+        // Só 64 bits (S23 Ultra e celulares atuais), para o APK não crescer demais com a IA.
+        ndk { abiFilters += "arm64-v8a" }
 
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$googleClientId\"")
         buildConfigField("String", "MS_CLIENT_ID", "\"$msClientId\"")
@@ -83,6 +85,7 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")

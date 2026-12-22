@@ -32,6 +32,8 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.RotateLeft
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.Contrast
@@ -80,12 +82,15 @@ import androidx.compose.ui.unit.sp
 import com.willian.nuvem.Nuvem
 import com.willian.nuvem.data.Account
 import com.willian.nuvem.data.CloudFile
+import com.willian.nuvem.data.ColorModel
+import com.willian.nuvem.data.ModelStore
 import com.willian.nuvem.data.FileTypes
 import com.willian.nuvem.data.Geometry
 import com.willian.nuvem.data.PhotoEngine
 import com.willian.nuvem.data.PhotoIO
 import com.willian.nuvem.data.Provider
 import com.willian.nuvem.data.ViewerCache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
@@ -106,7 +111,9 @@ private data class Edit(
     val tune: PhotoEngine.Tune = PhotoEngine.Tune(),
     val filter: PhotoEngine.Filter = PhotoEngine.Filter.NONE,
     val filterAmount: Int = 100,
-    val enhance: Int = 0
+    val enhance: Int = 0,
+    val restore: Int = 0,
+    val color: Int = 0
 )
 
 private enum class Adj(val label: String, val icon: ImageVector, val min: Int) {
@@ -130,12 +137,33 @@ private enum class Adj(val label: String, val icon: ImageVector, val min: Int) {
     }
 }
 
-private fun render(src: Bitmap, e: Edit, fix: PhotoEngine.Fix?): Bitmap {
+/** @param colors versão colorida pela IA da foto inteira (sem cortes), de qualquer tamanho. */
+private fun render(src: Bitmap, e: Edit, fix: PhotoEngine.Fix?, colors: Bitmap? = null): Bitmap {
     val b = PhotoIO.transform(src, e.geo)
     val px = PhotoIO.pixels(b)
-    PhotoEngine.apply(px, b.width, b.height, e.tune, e.filter, e.filterAmount / 100f, fix, e.enhance / 100f)
+    PhotoEngine.restore(px, b.width, b.height, e.restore / 100f)
+    if (e.color > 0 && colors != null) {
+        val full = Bitmap.createScaledBitmap(colors, src.width, src.height, true)
+        PhotoEngine.tint(px, PhotoIO.pixels(PhotoIO.transform(full, e.geo)), e.color / 100f)
+    }
+    // Depois de restaurar, a correção do Melhorar precisa ser medida de novo.
+    val f = if (e.restore > 0 && e.enhance > 0) PhotoEngine.analyze(px) else fix
+    PhotoEngine.apply(px, b.width, b.height, e.tune, e.filter, e.filterAmount / 100f, f, e.enhance / 100f)
     b.setPixels(px, 0, b.width, 0, 0, b.width, b.height)
     return b
+}
+
+/** Roda a IA uma vez por foto e devolve a prévia colorida. */
+private fun colorize(preview: Bitmap): Bitmap {
+    val w = preview.width
+    val h = preview.height
+    val px = PhotoIO.pixels(preview)
+    PhotoEngine.restore(px, w, h, 1f)
+    val base = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+    val small = Bitmap.createScaledBitmap(base, ColorModel.SIDE, ColorModel.SIDE, true)
+    val gray = PhotoIO.pixels(small).map { PhotoEngine.lum(it) }.toIntArray()
+    val ab = ColorModel.predict(ModelStore.file.absolutePath, gray)
+    return Bitmap.createBitmap(PhotoEngine.paint(px, w, h, ab), w, h, Bitmap.Config.ARGB_8888)
 }
 
 private class Loaded(val file: File, val preview: Bitmap, val thumb: Bitmap, val fix: PhotoEngine.Fix)
@@ -165,6 +193,12 @@ fun EditorScreen(
     var askSave by remember { mutableStateOf(false) }
     var askDiscard by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var colors by remember { mutableStateOf<Bitmap?>(null) }
+    var coloring by remember { mutableStateOf(false) }
+    var askModel by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf<Int?>(null) }
+    // Qual controle a régua da aba Filtros está ajustando: 0 = filtro, 1 = restaurar, 2 = colorir.
+    var focus by remember { mutableIntStateOf(0) }
 
     fun commit() {
         if (history[pos] == edit) return
@@ -198,7 +232,56 @@ fun EditorScreen(
     LaunchedEffect(data) {
         val d = data ?: return@LaunchedEffect
         snapshotFlow { if (comparing) Edit(geo = edit.geo) else edit }.conflate().collect { e ->
-            shown = withContext(Dispatchers.Default) { render(d.preview, e, d.fix) }
+            shown = withContext(Dispatchers.Default) { render(d.preview, e, d.fix, colors) }
+        }
+    }
+
+    fun addColor() {
+        val d = data ?: return
+        if (colors != null) {
+            focus = 2
+            change(edit.copy(color = 100, filter = PhotoEngine.Filter.NONE))
+            return
+        }
+        coloring = true
+        scope.launch {
+            try {
+                colors = withContext(Dispatchers.Default) { colorize(d.preview) }
+                focus = 2
+                change(edit.copy(color = 100, filter = PhotoEngine.Filter.NONE))
+            } catch (e: Exception) {
+                onMessage("Não foi possível colorir: ${e.message}")
+            } catch (e: OutOfMemoryError) {
+                onMessage("Falta memória para colorir. Feche outros apps e tente de novo.")
+            }
+            coloring = false
+        }
+    }
+
+    fun tapColor() {
+        if (coloring || downloading != null) return
+        when {
+            edit.color > 0 && focus == 2 -> change(edit.copy(color = 0))
+            edit.color > 0 -> focus = 2
+            ModelStore.ready -> addColor()
+            else -> askModel = true
+        }
+    }
+
+    fun downloadModel() {
+        askModel = false
+        downloading = 0
+        scope.launch {
+            try {
+                ModelStore.download { p -> downloading = ((p ?: 0f) * 100).toInt() }
+                downloading = null
+                addColor()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                downloading = null
+                onMessage("Falha ao baixar o modelo: ${e.message}")
+            }
         }
     }
 
@@ -210,7 +293,7 @@ fun EditorScreen(
             try {
                 val name = PhotoIO.editedName(file.name)
                 val out = withContext(Dispatchers.Default) {
-                    val full = render(PhotoIO.load(d.file, PhotoIO.MAX_SIDE), edit, d.fix)
+                    val full = render(PhotoIO.load(d.file, PhotoIO.MAX_SIDE), edit, d.fix, colors)
                     PhotoIO.encode(full, d.file, file.name)
                 }
                 try {
@@ -271,7 +354,13 @@ fun EditorScreen(
                 )
             }
             if (failed != null) Text(failed!!, color = Color.White, modifier = Modifier.padding(24.dp))
-            else if (d == null || saving) CircularProgressIndicator(color = Cyan)
+            else if (d == null || saving || coloring) CircularProgressIndicator(color = Cyan)
+            downloading?.let {
+                Text(
+                    "Baixando modelo de cores… $it%", color = Color.White,
+                    modifier = Modifier.clip(CircleShape).background(Color(0xDD12121A)).padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
             if (d != null) {
                 if (tool == 1 && bmp != null) Histogram(bmp, Modifier.align(Alignment.TopStart).padding(10.dp))
                 FloatPill(
@@ -319,10 +408,18 @@ fun EditorScreen(
                 }
                 2 -> {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AiCard("Restaurar", Icons.Filled.AutoFixHigh, edit.restore > 0) {
+                            if (edit.restore > 0 && focus == 1) change(edit.copy(restore = 0))
+                            else {
+                                focus = 1
+                                if (edit.restore == 0) change(edit.copy(restore = 100))
+                            }
+                        }
+                        AiCard("Colorir IA", Icons.Filled.Palette, edit.color > 0) { tapColor() }
                         for (f in PhotoEngine.Filter.entries) {
                             val t = remember(d, f) { render(d.thumb, Edit(filter = f), null).asImageBitmap() }
                             Column(
-                                Modifier.width(74.dp).clickable { change(edit.copy(filter = f, filterAmount = 100)) },
+                                Modifier.width(74.dp).clickable { focus = 0; change(edit.copy(filter = f, filterAmount = 100)) },
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 val shape = RoundedCornerShape(14.dp)
@@ -335,8 +432,14 @@ fun EditorScreen(
                             }
                         }
                     }
-                    if (edit.filter != PhotoEngine.Filter.NONE)
-                        Ruler(edit.filterAmount, 0, 100, "%", { edit = edit.copy(filterAmount = it) }, ::commit)
+                    when {
+                        focus == 1 && edit.restore > 0 ->
+                            Ruler(edit.restore, 0, 100, "%", { edit = edit.copy(restore = it) }, ::commit)
+                        focus == 2 && edit.color > 0 ->
+                            Ruler(edit.color, 0, 150, "%", { edit = edit.copy(color = it) }, ::commit)
+                        edit.filter != PhotoEngine.Filter.NONE ->
+                            Ruler(edit.filterAmount, 0, 100, "%", { edit = edit.copy(filterAmount = it) }, ::commit)
+                    }
                 }
                 else -> {
                     Text("Melhorar: correção automática desta foto", color = Color.White, fontWeight = FontWeight.SemiBold)
@@ -379,6 +482,15 @@ fun EditorScreen(
             dismissButton = { TextButton(onClick = { save(false) }) { Text("No celular (Download)") } }
         )
     }
+    if (askModel) {
+        AlertDialog(
+            onDismissRequest = { askModel = false },
+            title = { Text("Baixar o modelo de cores?") },
+            text = { Text("É feito só uma vez (${ModelStore.SIZE_LABEL}); de preferência no Wi-Fi. A foto não sai do celular.") },
+            confirmButton = { TextButton(onClick = { downloadModel() }) { Text("Baixar") } },
+            dismissButton = { TextButton(onClick = { askModel = false }) { Text("Agora não") } }
+        )
+    }
     if (askDiscard) {
         AlertDialog(
             onDismissRequest = { askDiscard = false },
@@ -386,6 +498,18 @@ fun EditorScreen(
             confirmButton = { TextButton(onClick = { askDiscard = false; onClose() }) { Text("Descartar") } },
             dismissButton = { TextButton(onClick = { askDiscard = false }) { Text("Continuar editando") } }
         )
+    }
+}
+
+@Composable
+private fun AiCard(label: String, icon: ImageVector, on: Boolean, onClick: () -> Unit) {
+    Column(Modifier.width(74.dp).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        val shape = RoundedCornerShape(14.dp)
+        Box(
+            Modifier.size(74.dp).clip(shape).then(if (on) Modifier.background(Neon) else Modifier.background(Chip).border(1.dp, Neon, shape)),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, Modifier.size(30.dp), tint = if (on) Color.White else Cyan) }
+        Text(label, color = if (on) Cyan else Muted, fontSize = 11.sp, maxLines = 1)
     }
 }
 

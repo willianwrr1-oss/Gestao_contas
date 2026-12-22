@@ -69,7 +69,112 @@ object PhotoEngine {
         return Fix(black.toFloat(), white.toFloat(), gamma, wr, wg, wb)
     }
 
-    private fun lum(c: Int) = ((c shr 16 and 255) * 77 + (c shr 8 and 255) * 150 + (c and 255) * 29) shr 8
+    fun lum(c: Int) = ((c shr 16 and 255) * 77 + (c shr 8 and 255) * 150 + (c and 255) * 29) shr 8
+
+    /** Lado do mapa de cores que o modelo devolve. */
+    const val AB_SIDE = 256
+
+    private fun linear(c: Float): Float = if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
+    private fun gamma(c: Float): Int {
+        val v = if (c <= 0.0031308f) 12.92f * c else 1.055f * c.coerceAtLeast(0f).pow(1f / 2.4f) - 0.055f
+        return (v * 255f + 0.5f).toInt().coerceIn(0, 255)
+    }
+
+    /** Junta a claridade de um ponto cinza com as cores a e b (CIE Lab) e devolve ARGB. */
+    fun compose(gray: Int, a: Float, b: Float): Int {
+        val y = linear(gray / 255f)
+        val fy = if (y > 0.008856f) y.pow(1f / 3f) else 7.787f * y + 16f / 116f
+        fun inv(t: Float) = if (t > 0.206893f) t * t * t else (t - 16f / 116f) / 7.787f
+        val x = 0.95047f * inv(fy + a / 500f)
+        val z = 1.08883f * inv(fy - b / 200f)
+        val r = gamma(3.2406f * x - 1.5372f * y - 0.4986f * z)
+        val g = gamma(-0.9689f * x + 1.8758f * y + 0.0415f * z)
+        val bl = gamma(0.0557f * x - 0.2040f * y + 1.0570f * z)
+        return -0x1000000 or (r shl 16) or (g shl 8) or bl
+    }
+
+    /** Aplica o mapa de cores (AB_SIDE×AB_SIDE) sobre a foto, ampliando-o suavemente. */
+    fun paint(px: IntArray, w: Int, h: Int, ab: FloatArray): IntArray {
+        val n = AB_SIDE * AB_SIDE
+        return IntArray(w * h) { i ->
+            val fx = ((i % w + 0.5f) * AB_SIDE / w - 0.5f).coerceIn(0f, AB_SIDE - 1f)
+            val fy = ((i / w + 0.5f) * AB_SIDE / h - 0.5f).coerceIn(0f, AB_SIDE - 1f)
+            val x0 = fx.toInt(); val y0 = fy.toInt()
+            val x1 = minOf(x0 + 1, AB_SIDE - 1); val y1 = minOf(y0 + 1, AB_SIDE - 1)
+            val tx = fx - x0; val ty = fy - y0
+            fun at(off: Int) =
+                (ab[off + y0 * AB_SIDE + x0] * (1 - tx) + ab[off + y0 * AB_SIDE + x1] * tx) * (1 - ty) +
+                (ab[off + y1 * AB_SIDE + x0] * (1 - tx) + ab[off + y1 * AB_SIDE + x1] * tx) * ty
+            compose(lum(px[i]), at(0), at(n))
+        }
+    }
+    /**
+     * Restauração de foto antiga: tira o amarelado, recupera o contraste e suaviza o granulado
+     * (inclusive a retícula de foto impressa) sem borrar os contornos.
+     */
+    fun restore(px: IntArray, w: Int, h: Int, amount: Float) {
+        val a = amount.coerceIn(0f, 1f)
+        if (a == 0f || w < 3 || h < 3) return
+        val src = ByteArray(w * h) { lum(px[it]).toByte() }
+        fun at(b: ByteArray, x: Int, y: Int) = b[y.coerceIn(0, h - 1) * w + x.coerceIn(0, w - 1)].toInt() and 255
+
+        // 1) mediana 3×3: remove pontos soltos de poeira e granulado
+        val med = ByteArray(w * h)
+        val v = IntArray(9)
+        for (y in 0 until h) for (x in 0 until w) {
+            var k = 0
+            for (dy in -1..1) for (dx in -1..1) v[k++] = at(src, x + dx, y + dy)
+            v.sort()
+            med[y * w + x] = v[4].toByte()
+        }
+        // 2) média só entre vizinhos parecidos; o alcance acompanha o tamanho da foto
+        val r = max(1, (max(w, h) + 600) / 1200)
+        val smooth = ByteArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val c = at(med, x, y)
+            var sum = 0; var n = 0
+            for (dy in -r..r) for (dx in -r..r) {
+                val o = at(med, x + dx, y + dy)
+                if (abs(o - c) <= 26) { sum += o; n++ }
+            }
+            smooth[y * w + x] = (sum / n).toByte()
+        }
+        // 3) níveis: o tom mais escuro e o mais claro voltam a ocupar a faixa toda
+        val hist = IntArray(256)
+        for (b in smooth) hist[b.toInt() and 255]++
+        fun percentile(p: Double): Int {
+            var acc = 0
+            for (i in 0..255) { acc += hist[i]; if (acc >= smooth.size * p) return i }
+            return 255
+        }
+        val black = min(percentile(0.01), 90)
+        val white = max(percentile(0.99), 170)
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            val l = at(smooth, x, y)
+            val around = (at(smooth, x - r - 1, y) + at(smooth, x + r + 1, y) +
+                at(smooth, x, y - r - 1) + at(smooth, x, y + r + 1)) / 4f
+            // leve reforço de contorno, só onde há contorno de verdade
+            val edge = l - around
+            val sharp = if (abs(edge) > 8f) l + (edge - if (edge > 0) 8f else -8f) * 0.5f else l.toFloat()
+            val out = (8f + (sharp - black) / (white - black) * 239f).coerceIn(0f, 255f)
+            val c = px[i]
+            fun mix(old: Int) = (old + (out - old) * a).toInt().coerceIn(0, 255)
+            px[i] = (c and -0x1000000) or (mix(c shr 16 and 255) shl 16) or (mix(c shr 8 and 255) shl 8) or mix(c and 255)
+        }
+    }
+
+    /** Passa para a foto só a cor de `color`, mantendo a claridade de `px`. */
+    fun tint(px: IntArray, color: IntArray, amount: Float) {
+        for (i in px.indices) {
+            val c = px[i]; val k = color[i]
+            val y = lum(c); val ky = lum(k)
+            val r = (y + ((k shr 16 and 255) - ky) * amount).toInt().coerceIn(0, 255)
+            val g = (y + ((k shr 8 and 255) - ky) * amount).toInt().coerceIn(0, 255)
+            val b = (y + ((k and 255) - ky) * amount).toInt().coerceIn(0, 255)
+            px[i] = (c and -0x1000000) or (r shl 16) or (g shl 8) or b
+        }
+    }
 
     /**
      * Redução de ruído e nitidez aplicadas na luminosidade, para não criar franjas coloridas.
