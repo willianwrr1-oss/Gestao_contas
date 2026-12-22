@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material3.AlertDialog
@@ -168,7 +169,10 @@ private fun Panel(vm: AppViewModel, onAdd: (Provider) -> Unit) {
                         Text("Next Drive", fontWeight = FontWeight.Bold)
                     }
                 },
-                actions = { IconButton(onClick = { vm.push(Screen.Update) }) { UpdateIconBadge() } }
+                actions = {
+                    IconButton(onClick = { vm.push(Screen.Update) }) { UpdateIconBadge() }
+                    IconButton(onClick = { showSettings = true }) { Icon(Icons.Filled.SettingsIcon, "Ajustes") }
+                }
             )
         },
         bottomBar = {
@@ -185,8 +189,8 @@ private fun Panel(vm: AppViewModel, onAdd: (Provider) -> Unit) {
                             .clickable { showAdd = true },
                         contentAlignment = Alignment.Center
                     ) { Icon(Icons.Filled.Add, "Adicionar conta", tint = Color.White, modifier = Modifier.size(30.dp)) }
+                    NavItem("Favoritos", Icons.Filled.Star) { vm.push(Screen.Favorites()) }
                     NavItem("Lixeira", Icons.Filled.Delete) { showTrash = true }
-                    NavItem("Ajustes", Icons.Filled.SettingsIcon) { showSettings = true }
                 }
             }
         }

@@ -377,6 +377,7 @@ private fun FileRow(account: Account, f: CloudFile, onClick: () -> Unit, onDownl
                             leadingIcon = { Icon(Icons.Filled.Download, null) },
                             onClick = { menu = false; onDownload() }
                         )
+                        FavoriteMenuItem(account, f) { menu = false }
                     }
                     DropdownMenuItem(
                         text = { Text("Mover para a lixeira") },

@@ -22,6 +22,8 @@ import com.willian.nuvem.data.FileTypes
 import com.willian.nuvem.data.Provider
 import com.willian.nuvem.data.Quota
 import com.willian.nuvem.data.Recents
+import com.willian.nuvem.data.FavCategory
+import com.willian.nuvem.data.Favorites as FavoriteStore
 import com.willian.nuvem.provider.MegaApi
 import com.willian.nuvem.update.UpdateManager
 import java.io.File
@@ -43,6 +45,7 @@ sealed interface Screen {
     data class Viewer(val account: Account, val file: CloudFile) : Screen
     data object Update : Screen
     data object Recent : Screen
+    data class Favorites(val category: FavCategory? = null) : Screen
     data object Backup : Screen
     data class Editor(val account: Account, val file: CloudFile) : Screen
 }
@@ -252,6 +255,7 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
         scope.launch {
             try {
                 provider.trash(f)
+                FavoriteStore.remove(account.id, f.id)
                 onMessage(if (account.provider == Provider.ONEDRIVE) "Movido para a lixeira do OneDrive." else "Movido para a lixeira.")
                 items = items.filter { it.id != f.id }
                 folderCache.keys.toList().forEach { k ->
@@ -420,6 +424,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             themeMode = Nuvem.prefs.getInt("theme", 0)
             lockOn = Nuvem.prefs.getBoolean("lock", true)
             Recents.reload()
+            FavoriteStore.reload()
             UpdateManager.init(Nuvem.app)
             busy = false
         }

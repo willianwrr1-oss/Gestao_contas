@@ -55,10 +55,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import coil.size.Scale
 import coil.size.Size
 import coil.transform.Transformation
+import com.willian.nuvem.data.FileTypes
 import com.willian.nuvem.data.fmtSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -165,13 +167,21 @@ fun ImageViewerUi(
         value = if (showInfo) withContext(Dispatchers.IO) { runCatching { readExif(f, name) }.getOrNull() } else null
     }
 
+    // GIF e WebP podem ser animados. Girar a imagem por dentro pararia a animação,
+    // então neles o giro é feito só na exibição.
+    val animated = FileTypes.ext(name) in setOf("gif", "webp")
+    val degrees = ((turns % 4) + 4) % 4 * 90
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AsyncImage(
             model = ImageRequest.Builder(ctx)
                 .data(f)
                 .size(2600, 2600)
                 .scale(Scale.FIT)
-                .transformations(RotateTransformation(((turns % 4) + 4) % 4 * 90))
+                .apply {
+                    if (animated) decoderFactory(ImageDecoderDecoder.Factory())
+                    else transformations(RotateTransformation(degrees))
+                }
                 .build(),
             contentDescription = null,
             contentScale = ContentScale.Fit,
@@ -227,8 +237,16 @@ fun ImageViewerUi(
                     }
                 }
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+                    var fit = 1f
+                    if (animated) {
+                        rotationZ = degrees.toFloat()
+                        // Deitada, a imagem precisa encolher para caber na tela.
+                        if (degrees % 180 != 0 && size.width > 0f && size.height > 0f) {
+                            fit = minOf(size.width / size.height, size.height / size.width)
+                        }
+                    }
+                    scaleX = scale * fit
+                    scaleY = scale * fit
                     translationX = offset.x + swipe
                     translationY = offset.y
                 }

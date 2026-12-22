@@ -58,6 +58,12 @@ fun AppRoot(
             is Screen.Update -> UpdateScreen(onBack = { vm.pop() })
             is Screen.Backup -> BackupScreen(vm, onBack = { vm.pop() }, onExport = onExport, onPickFile = onPickBackup)
             is Screen.Recent -> RecentScreen(onBack = { vm.pop() }, onOpen = { a, f -> vm.push(Screen.Viewer(a, f)) })
+            is Screen.Favorites -> FavoritesScreen(
+                category = s.category,
+                onBack = { vm.pop() },
+                onCategory = { vm.push(Screen.Favorites(it)) },
+                onOpen = { a, f -> vm.push(Screen.Viewer(a, f)) }
+            )
             is Screen.Trash -> TrashScreen(
                 account = s.account,
                 onBack = { vm.pop() },

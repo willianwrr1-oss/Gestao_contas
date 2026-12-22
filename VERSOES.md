@@ -4,6 +4,12 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.11.0
+- Favoritos: botão na tela inicial, com blocos Fotos, Vídeos, Músicas, Documentos e Outros.
+- Estrela nos visualizadores e "Adicionar aos favoritos" no menu dos arquivos.
+- Ajustes passou para o ícone de engrenagem no alto da tela inicial.
+- Imagens GIF (e WebP animado) agora se movem no visualizador.
+
 ## 1.10.0
 - Alta resolução com IA (editor, aba Filtros): amplia a foto em 4 vezes e salva uma cópia. Baixa um modelo de 5 MB uma vez.
 

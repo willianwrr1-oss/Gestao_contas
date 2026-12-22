@@ -54,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -167,6 +168,7 @@ fun ViewerScreen(
                     navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
                     actions = {
                         if (position != null) Text(position, style = MaterialTheme.typography.labelMedium)
+                        FavoriteStar(account, file)
                         IconButton(onClick = { onPrev?.invoke() }, enabled = onPrev != null) {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Anterior")
                         }
@@ -200,7 +202,9 @@ fun ViewerScreen(
         Column(Modifier.padding(pad).fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             when (kind) {
-                FileKind.AUDIO, FileKind.VIDEO -> MediaContent(account, file, kind, onPrev, onNext, immersive, inPip, back)
+                FileKind.AUDIO, FileKind.VIDEO -> CompositionLocalProvider(LocalViewedFile provides (account to file)) {
+                    MediaContent(account, file, kind, onPrev, onNext, immersive, inPip, back)
+                }
                 FileKind.IMAGE, FileKind.PDF, FileKind.TEXT, FileKind.DOCX, FileKind.XLSX, FileKind.PPTX ->
                     CachedContent(provider, file, kind, onPrev, onNext, onSlideNext, onEdit)
                 else -> Column(

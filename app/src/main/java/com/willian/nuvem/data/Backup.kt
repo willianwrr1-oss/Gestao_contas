@@ -87,7 +87,7 @@ object Backup {
         json.optString("localLabel").takeIf { it.isNotBlank() }?.let { Nuvem.accounts.setLabel(LOCAL_ACCOUNT.id, it) }
 
         val ui = json.getJSONObject("ui")
-        ui.optJSONObject("recents")?.let { entry ->
+        for (key in listOf("recents", "favorites")) ui.optJSONObject(key)?.let { entry ->
             val list = JSONArray(entry.getString("v"))
             for (i in 0 until list.length()) {
                 val r = list.getJSONObject(i)
