@@ -4,6 +4,12 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.5.0
+- Tela inicial separada por serviço (Google Drive, OneDrive e Mega), em cartões que abrem e fecham.
+- Tela de pastas com pastas em cartões e filtro por tipo de arquivo.
+- Novo painel de exibição: lista, ícones pequenos, médios e grandes, e ordenação.
+- Correção: ao voltar de uma pasta, a atualização podia ficar carregando sem terminar.
+
 ## 1.4.0
 - Mais rápido: pastas já visitadas abrem na hora e atualizam por trás.
 - Menos travadas ao listar arquivos (Mega, Google Drive e OneDrive).

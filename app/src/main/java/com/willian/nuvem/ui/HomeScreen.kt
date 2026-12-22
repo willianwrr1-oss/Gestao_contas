@@ -4,6 +4,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.provider.Settings
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -136,6 +140,14 @@ private fun Panel(vm: AppViewModel, onAdd: (Provider) -> Unit) {
     var removing by remember { mutableStateOf<Account?>(null) }
     var editing by remember { mutableStateOf<Account?>(null) }
     var granted by remember { mutableStateOf(Environment.isExternalStorageManager()) }
+    // Quais serviços estão abertos (lembrado entre aberturas do app).
+    var open by remember {
+        mutableStateOf(Nuvem.prefs.getString("homeOpen", "").orEmpty().split(",").filter { it.isNotEmpty() }.toSet())
+    }
+    fun toggle(p: Provider) {
+        open = if (p.name in open) open - p.name else open + p.name
+        Nuvem.prefs.edit().putString("homeOpen", open.joinToString(",")).apply()
+    }
 
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
@@ -201,8 +213,7 @@ private fun Panel(vm: AppViewModel, onAdd: (Provider) -> Unit) {
             modifier = Modifier.padding(pad).fillMaxSize(),
             contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 16.dp)
         ) {
-            item { Gauge(ordered) }
-            items(ordered, key = { it.id }) { a ->
+            val row: @Composable (Account) -> Unit = { a ->
                 AccountRow(
                     a = a,
                     quota = quotaCache[a.id],
@@ -213,6 +224,15 @@ private fun Panel(vm: AppViewModel, onAdd: (Provider) -> Unit) {
                     onTrash = { vm.push(Screen.Trash(a)) },
                     onRemove = if (a.id == LOCAL_ACCOUNT.id) null else ({ removing = a })
                 )
+            }
+            item(key = "local") { LocalCard { row(LOCAL_ACCOUNT) } }
+            listOf(Provider.GOOGLE, Provider.ONEDRIVE, Provider.MEGA).forEach { p ->
+                val list = accounts.filter { it.provider == p }
+                if (list.isNotEmpty()) item(key = p.name) {
+                    ServiceCard(p, list, expanded = p.name in open, onToggle = { toggle(p) }) {
+                        list.forEach { row(it) }
+                    }
+                }
             }
             if (accounts.isEmpty()) {
                 item {
@@ -348,38 +368,69 @@ private fun LogoMark() {
     }
 }
 
-/** Anel com o espaço somado de todas as contas, um trecho colorido para cada uma. */
+/** Moldura de "Este celular", no mesmo estilo dos cartões de serviço. */
 @Composable
-private fun Gauge(accounts: List<Account>) {
-    val parts = accounts.mapNotNull { a -> quotaCache[a.id]?.takeIf { it.total > 0 }?.let { a.provider to it } }
-    val total = parts.sumOf { it.second.total }
-    val used = parts.sumOf { it.second.used }
-    Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(190.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val w = 17.dp.toPx()
-                val arc = Size(size.width - w, size.height - w)
-                val tl = Offset(w / 2, w / 2)
-                drawArc(Color(0xFF1F2850), 0f, 360f, false, topLeft = tl, size = arc, style = Stroke(w))
-                var start = -90f
-                if (total > 0) parts.forEach { (p, q) ->
-                    val sweep = (360.0 * q.used / total).toFloat().coerceIn(0f, 360f)
-                    drawArc(accent(p), start, (sweep - 1f).coerceAtLeast(0f), false, topLeft = tl, size = arc, style = Stroke(w))
-                    start += sweep
+private fun LocalCard(content: @Composable () -> Unit) {
+    StripeCard(accent(Provider.LOCAL)) {
+        Column(Modifier.padding(horizontal = 12.dp)) { content() }
+    }
+}
+
+/** Cartão de um serviço: resumo do espaço; tocar abre ou fecha as contas. */
+@Composable
+private fun ServiceCard(
+    p: Provider,
+    accounts: List<Account>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val color = accent(p)
+    val quotas = accounts.mapNotNull { quotaCache[it.id] }
+    val used = quotas.sumOf { it.used }
+    val total = quotas.sumOf { it.total }
+    StripeCard(color) {
+        Column(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.label, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    val count = if (accounts.size == 1) "1 conta" else "${accounts.size} contas"
+                    Text(
+                        when {
+                            quotas.isEmpty() -> "$count · …"
+                            total > 0 -> "$count · ${fmtSize(used)} de ${fmtSize(total)}"
+                            else -> "$count · ${fmtSize(used)} usados"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
+                Icon(
+                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    if (expanded) "Recolher" else "Abrir",
+                    tint = color
+                )
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    if (total > 0) "${(100.0 * used / total).roundToInt()}%" else "…",
-                    fontSize = 34.sp, fontWeight = FontWeight.Bold
-                )
-                if (total > 0) Text(
-                    "${fmtSize(used)} de ${fmtSize(total)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            val fraction = if (total > 0) (used.toFloat() / total).coerceIn(0f, 1f) else 0f
+            Box(
+                Modifier.padding(top = 10.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Box(Modifier.fillMaxWidth(fraction).height(6.dp).background(color))
             }
         }
+        if (expanded) Column(Modifier.padding(horizontal = 12.dp)) { content() }
+    }
+}
+
+@Composable
+private fun StripeCard(color: Color, content: @Composable () -> Unit) {
+    Row(
+        Modifier.padding(bottom = 12.dp).fillMaxWidth().height(IntrinsicSize.Min)
+            .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Box(Modifier.width(5.dp).fillMaxHeight().background(color))
+        Column(Modifier.weight(1f)) { content() }
     }
 }
 

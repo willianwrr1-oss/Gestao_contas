@@ -1,5 +1,13 @@
 package com.willian.nuvem.ui
 
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -99,7 +107,7 @@ fun BrowserScreen(
         }
     }
     var searching by remember { mutableStateOf(ctl.query.isNotEmpty()) }
-    var sortMenu by remember { mutableStateOf(false) }
+    var viewSheet by remember { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
     var newFolder by remember { mutableStateOf(false) }
     var toTrash by remember { mutableStateOf<CloudFile?>(null) }
@@ -158,40 +166,7 @@ fun BrowserScreen(
                     } else if (ctl.query.isNotEmpty()) {
                         IconButton(onClick = { ctl.clearSearch() }) { Icon(Icons.Filled.Close, "Limpar") }
                     }
-                    Box {
-                        IconButton(onClick = { sortMenu = true }) {
-                            Icon(if (ctl.viewMode == ViewMode.LIST) Icons.Filled.Sort else Icons.Filled.GridView, "Exibição")
-                        }
-                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                            Text(
-                                "Ordenar por",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                            )
-                            SortBy.values().forEach { s ->
-                                DropdownMenuItem(
-                                    text = { Text(s.label) },
-                                    onClick = { ctl.changeSort(s); sortMenu = false },
-                                    trailingIcon = { if (ctl.sort == s) Icon(Icons.Filled.Check, null) }
-                                )
-                            }
-                            HorizontalDivider()
-                            Text(
-                                "Visualização",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                            )
-                            ViewMode.values().forEach { v ->
-                                DropdownMenuItem(
-                                    text = { Text(v.label) },
-                                    onClick = { ctl.changeView(v); sortMenu = false },
-                                    trailingIcon = { if (ctl.viewMode == v) Icon(Icons.Filled.Check, null) }
-                                )
-                            }
-                        }
-                    }
+                    IconButton(onClick = { viewSheet = true }) { Icon(viewIcon(ctl.viewMode), "Exibição") }
                     IconButton(onClick = { ctl.load(); ctl.loadQuota() }) { Icon(Icons.Filled.Refresh, "Atualizar") }
                     IconButton(onClick = onTrash) { Icon(Icons.Filled.Delete, "Lixeira") }
                 }
@@ -232,6 +207,15 @@ fun BrowserScreen(
                 }
             }
 
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TypeFilter.values().forEach { t ->
+                    FilterChip(selected = ctl.filter == t, onClick = { ctl.filter = t }, label = { Text(t.label) })
+                }
+            }
+
             val list = ctl.visible
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val err = ctl.error
@@ -250,34 +234,59 @@ fun BrowserScreen(
                     }
                     ctl.loading && list.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                     list.isEmpty() -> Text(
-                        if (ctl.query.isNotBlank()) "Nada encontrado" else "Pasta vazia",
+                        when {
+                            ctl.query.isNotBlank() -> "Nada encontrado"
+                            ctl.filter != TypeFilter.ALL -> "Nenhum arquivo deste tipo"
+                            else -> "Pasta vazia"
+                        },
                         Modifier.align(Alignment.Center),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    ctl.viewMode == ViewMode.LIST -> LazyColumn(Modifier.fillMaxSize(), state = ctl.listState) {
-                        items(list, key = { it.id }) { f ->
-                            FileRow(
-                                ctl.account, f,
-                                onClick = { if (f.isFolder) ctl.enter(f) else onOpen(f) },
-                                onDownload = { ctl.download(f) },
-                                onTrash = { toTrash = f }
-                            )
-                        }
-                        item { Spacer(Modifier.height(88.dp)) }
-                    }
-                    else -> LazyVerticalGrid(
-                        columns = GridCells.Adaptive(ctl.viewMode.cell.dp),
-                        modifier = Modifier.fillMaxSize(),
-                        state = ctl.gridState,
-                        contentPadding = PaddingValues(8.dp, 4.dp, 8.dp, 96.dp)
-                    ) {
-                        gridItems(list, key = { it.id }) { f ->
-                            GridItem(
-                                ctl.account, f, ctl.viewMode,
-                                onClick = { if (f.isFolder) ctl.enter(f) else onOpen(f) },
-                                onDownload = { ctl.download(f) },
-                                onTrash = { toTrash = f }
-                            )
+                    else -> {
+                        val asList = ctl.viewMode == ViewMode.LIST
+                        // A lista já vem com as pastas na frente.
+                        val folderCount = list.indexOfFirst { !it.isFolder }.let { if (it < 0) list.size else it }
+                        val folders = list.subList(0, folderCount)
+                        val files = list.subList(folderCount, list.size)
+                        LazyVerticalGrid(
+                            columns = if (asList) GridCells.Fixed(2) else GridCells.Adaptive(ctl.viewMode.cell.dp),
+                            modifier = Modifier.fillMaxSize(),
+                            state = ctl.gridState,
+                            contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 96.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (asList) 4.dp else 8.dp)
+                        ) {
+                            if (folders.isNotEmpty()) {
+                                item(key = "titulo_pastas", span = { GridItemSpan(maxLineSpan) }) {
+                                    SectionTitle("Pastas", folders.size)
+                                }
+                                gridItems(folders, key = { it.id }, contentType = { "pasta" }) { f ->
+                                    FolderCard(f, onClick = { ctl.enter(f) }, onTrash = { toTrash = f })
+                                }
+                            }
+                            if (files.isNotEmpty()) {
+                                item(key = "titulo_arquivos", span = { GridItemSpan(maxLineSpan) }) {
+                                    SectionTitle("Arquivos", files.size)
+                                }
+                                gridItems(
+                                    files,
+                                    key = { it.id },
+                                    span = { GridItemSpan(if (asList) maxLineSpan else 1) },
+                                    contentType = { "arquivo" }
+                                ) { f ->
+                                    if (asList) FileRow(
+                                        ctl.account, f,
+                                        onClick = { onOpen(f) },
+                                        onDownload = { ctl.download(f) },
+                                        onTrash = { toTrash = f }
+                                    ) else GridItem(
+                                        ctl.account, f, ctl.viewMode,
+                                        onClick = { onOpen(f) },
+                                        onDownload = { ctl.download(f) },
+                                        onTrash = { toTrash = f }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -298,6 +307,8 @@ fun BrowserScreen(
             }
         }
     }
+
+    if (viewSheet) ViewSheet(ctl, onDismiss = { viewSheet = false })
 
     if (newFolder) {
         var name by remember { mutableStateOf("") }
@@ -356,4 +367,96 @@ private fun FileRow(account: Account, f: CloudFile, onClick: () -> Unit, onDownl
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent)
     )
+}
+
+private fun viewIcon(v: ViewMode) = when (v) {
+    ViewMode.LIST -> Icons.AutoMirrored.Filled.ViewList
+    ViewMode.GRID_S -> Icons.Filled.Apps
+    ViewMode.GRID_M -> Icons.Filled.GridView
+    ViewMode.GRID_L -> Icons.Filled.ViewAgenda
+}
+
+/** Painel de exibição: tamanho dos ícones e ordenação. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ViewSheet(ctl: BrowserController, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Visualização", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ViewMode.values().forEach { v ->
+                    val on = ctl.viewMode == v
+                    Surface(
+                        onClick = { ctl.changeView(v) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(Modifier.padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(viewIcon(v), null, Modifier.size(28.dp))
+                            Text(v.label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            Text("Ordenar por", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            SortBy.values().forEach { o ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { ctl.changeSort(o) }.padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(o.label, Modifier.weight(1f))
+                    if (ctl.sort == o) Icon(Icons.Filled.Check, "Selecionado", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String, count: Int) {
+    Text(
+        "$text  •  $count",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FolderCard(f: CloudFile, onClick: () -> Unit, onTrash: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(kindIcon(FileKind.FOLDER), null, Modifier.size(34.dp), tint = kindColor(FileKind.FOLDER))
+                Spacer(Modifier.weight(1f))
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Opções") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Mover para a lixeira") },
+                            leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                            onClick = { menu = false; onTrash() }
+                        )
+                    }
+                }
+            }
+            Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 8.dp))
+            val date = fmtDate(f.modified)
+            if (date.isNotEmpty()) Text(
+                date,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }

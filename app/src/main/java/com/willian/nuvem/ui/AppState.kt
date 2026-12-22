@@ -17,6 +17,7 @@ import com.willian.nuvem.data.Account
 import com.willian.nuvem.data.Backup
 import com.willian.nuvem.data.CloudFile
 import com.willian.nuvem.data.Downloader
+import com.willian.nuvem.data.FileKind
 import com.willian.nuvem.data.FileTypes
 import com.willian.nuvem.data.Provider
 import com.willian.nuvem.data.Quota
@@ -53,12 +54,24 @@ enum class SortBy(val label: String) {
     SIZE_BIG("Tamanho (maior)")
 }
 
-/** Lista simples ou grade de miniaturas em 3 tamanhos. */
+/** Lista ou ícones em 3 tamanhos. */
 enum class ViewMode(val label: String, val cell: Int, val px: Int, val icon: Int) {
     LIST("Lista", 0, 96, 0),
-    GRID_S("Miniaturas pequenas", 96, 256, 40),
-    GRID_M("Miniaturas médias", 140, 400, 56),
-    GRID_L("Miniaturas grandes", 200, 640, 80)
+    GRID_S("Pequenos", 96, 256, 40),
+    GRID_M("Médios", 140, 400, 56),
+    GRID_L("Grandes", 200, 640, 80)
+}
+
+/** Filtro por tipo de arquivo. Pastas continuam visíveis para não travar a navegação. */
+enum class TypeFilter(val label: String, private val kinds: Set<FileKind>) {
+    ALL("Tudo", emptySet()),
+    PHOTOS("Fotos", setOf(FileKind.IMAGE)),
+    VIDEOS("Vídeos", setOf(FileKind.VIDEO)),
+    DOCS("Documentos", setOf(FileKind.PDF, FileKind.TEXT, FileKind.DOCX, FileKind.XLSX, FileKind.PPTX)),
+    AUDIO("Áudios", setOf(FileKind.AUDIO)),
+    OTHER("Outros", setOf(FileKind.OTHER));
+
+    fun matches(f: CloudFile) = this == ALL || f.isFolder || FileTypes.kind(f) in kinds
 }
 
 data class Transfer(val label: String, val progress: Float?)
@@ -83,6 +96,7 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
     )
         private set
     var transfer by mutableStateOf<Transfer?>(null)
+    var filter by mutableStateOf(TypeFilter.ALL)
     var quota by mutableStateOf<Quota?>(null)
     var onMessage: (String) -> Unit = {}
 
@@ -112,27 +126,23 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
                 SortBy.DATE_OLD -> compareBy<CloudFile> { it.modified }
                 SortBy.SIZE_BIG -> compareByDescending<CloudFile> { it.size }
             }
-            base.sortedWith(compareByDescending<CloudFile> { it.isFolder }.then(cmp))
+            base.filter { filter.matches(it) }.sortedWith(compareByDescending<CloudFile> { it.isFolder }.then(cmp))
     }
 
     /** Última lista lida de cada pasta: voltar ou reabrir aparece na hora, e a atualização vem por trás. */
     private val folderCache = HashMap<String, List<CloudFile>>()
 
     /** Posição da rolagem: fica guardada aqui para sobreviver à troca de tela (abrir arquivo e voltar). */
-    val listState = androidx.compose.foundation.lazy.LazyListState()
     val gridState = androidx.compose.foundation.lazy.grid.LazyGridState()
 
-    private class ScrollPos(val li: Int, val lo: Int, val gi: Int, val go: Int)
+    private class ScrollPos(val index: Int, val offset: Int)
 
     /** Posição de rolagem de cada pasta da trilha, para voltar exatamente onde estava. */
     private val savedPos = mutableMapOf<Int, ScrollPos>()
     private var pendingRestore: ScrollPos? = null
 
     private fun savePos() {
-        savedPos[stack.size] = ScrollPos(
-            listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset,
-            gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset
-        )
+        savedPos[stack.size] = ScrollPos(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
     }
 
     private fun prepareRestore() {
@@ -141,10 +151,7 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
     }
 
     private fun toTop() {
-        scope.launch {
-            listState.scrollToItem(0)
-            gridState.scrollToItem(0)
-        }
+        scope.launch { gridState.scrollToItem(0) }
     }
 
     fun load() {
@@ -173,11 +180,11 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
         }
     }
 
-    private suspend fun restoreScroll() {
+    /** Roda à parte: a rolagem só acontece depois que a lista aparece e não pode segurar a atualização. */
+    private fun restoreScroll() {
         val p = pendingRestore ?: return
         pendingRestore = null
-        listState.scrollToItem(p.li, p.lo)
-        gridState.scrollToItem(p.gi, p.go)
+        scope.launch { gridState.scrollToItem(p.index, p.offset) }
     }
 
     fun loadQuota() {
