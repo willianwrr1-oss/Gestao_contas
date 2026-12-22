@@ -84,6 +84,12 @@ import com.willian.nuvem.data.Account
 import com.willian.nuvem.data.CloudFile
 import com.willian.nuvem.data.ColorModel
 import com.willian.nuvem.data.ModelStore
+import com.willian.nuvem.data.SrStore
+import com.willian.nuvem.data.UpscaleModel
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.ensureActive
 import com.willian.nuvem.data.FileTypes
 import com.willian.nuvem.data.Geometry
 import com.willian.nuvem.data.PhotoEngine
@@ -195,6 +201,9 @@ fun EditorScreen(
     var coloring by remember { mutableStateOf(false) }
     var askModel by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf<Int?>(null) }
+    var askUpscale by remember { mutableStateOf(false) }
+    var askSrModel by remember { mutableStateOf(false) }
+    var upscaling by remember { mutableStateOf<Int?>(null) }
     // Qual controle a régua da aba Filtros está ajustando: 0 = filtro, 1 = restaurar, 2 = colorir.
     var focus by remember { mutableIntStateOf(0) }
 
@@ -204,8 +213,15 @@ fun EditorScreen(
         pos = history.lastIndex
     }
     fun change(e: Edit) { edit = e; commit() }
-    fun close() { if (saving) return; if (edit != Edit()) askDiscard = true else onClose() }
+    fun close() { if (upscaling != null) { onClose(); return }; if (saving) return; if (edit != Edit()) askDiscard = true else onClose() }
     BackHandler { close() }
+
+    // A alta resolução demora: não deixa a tela apagar no meio.
+    val view = LocalView.current
+    DisposableEffect(upscaling != null) {
+        view.keepScreenOn = upscaling != null
+        onDispose { view.keepScreenOn = false }
+    }
 
     LaunchedEffect(file.id) {
         try {
@@ -314,6 +330,66 @@ fun EditorScreen(
         }
     }
 
+    fun tapUpscale() {
+        if (saving || coloring || downloading != null || upscaling != null) return
+        if (SrStore.ready) askUpscale = true else askSrModel = true
+    }
+
+    fun downloadSrModel() {
+        askSrModel = false
+        upscaling = 0
+        scope.launch {
+            try {
+                SrStore.download { }
+                askUpscale = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage("Falha ao baixar o modelo: ${e.message}")
+            }
+            upscaling = null
+        }
+    }
+
+    fun upscale(toFolder: Boolean) {
+        val d = data ?: return
+        askUpscale = false
+        saving = true
+        upscaling = 0
+        scope.launch {
+            try {
+                val name = PhotoIO.editedName(file.name).replace("-editada.", "-alta.")
+                val out = withContext(Dispatchers.Default) {
+                    val base = render(PhotoIO.load(d.file, 2048), edit, d.fix, colors)
+                    val big = UpscaleModel.upscale(SrStore.file.absolutePath, base) { p ->
+                        ensureActive()
+                        upscaling = (p * 100).toInt()
+                    }
+                    PhotoIO.encode(big, d.file, file.name)
+                }
+                try {
+                    withContext(Dispatchers.IO) {
+                        if (toFolder) out.inputStream().use {
+                            Nuvem.provider(account).upload(folderId, name, out.length(), FileTypes.mime(name), it) { }
+                        } else PhotoIO.saveToPhone(out, name)
+                    }
+                } finally {
+                    out.delete()
+                }
+                onMessage(if (toFolder) "Cópia salva na mesma pasta: $name" else "Cópia salva em Download/Nuvem: $name")
+                onSaved()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage("Falha na alta resolução: ${e.message}")
+            } catch (e: OutOfMemoryError) {
+                onMessage("Falta memória para a alta resolução. Feche outros apps e tente de novo.")
+            }
+            upscaling = null
+            saving = false
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
         // ---- barra de cima ----
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -353,6 +429,13 @@ fun EditorScreen(
             }
             if (failed != null) Text(failed!!, color = Color.White, modifier = Modifier.padding(24.dp))
             else if (d == null || saving || coloring) CircularProgressIndicator(color = Cyan)
+            upscaling?.let {
+                Text(
+                    "Alta resolução… $it%  (X cancela)", color = Color.White,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+                        .clip(CircleShape).background(Color(0xDD12121A)).padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
             downloading?.let {
                 Text(
                     "Baixando modelo de cores… $it%", color = Color.White,
@@ -414,6 +497,7 @@ fun EditorScreen(
                             }
                         }
                         AiCard("Colorir IA", Icons.Filled.Palette, edit.color > 0) { tapColor() }
+                        AiCard("Alta resol.", Icons.Filled.HighQuality, upscaling != null) { tapUpscale() }
                         for (f in PhotoEngine.Filter.entries) {
                             val t = remember(d, f) { render(d.thumb, Edit(filter = f), null).asImageBitmap() }
                             Column(
@@ -487,6 +571,29 @@ fun EditorScreen(
             text = { Text("É feito só uma vez (${ModelStore.SIZE_LABEL}); de preferência no Wi-Fi. A foto não sai do celular.") },
             confirmButton = { TextButton(onClick = { downloadModel() }) { Text("Baixar") } },
             dismissButton = { TextButton(onClick = { askModel = false }) { Text("Agora não") } }
+        )
+    }
+    if (askSrModel) {
+        AlertDialog(
+            onDismissRequest = { askSrModel = false },
+            title = { Text("Baixar o modelo de alta resolução?") },
+            text = { Text("É feito só uma vez (${SrStore.SIZE_LABEL}). A foto não sai do celular.") },
+            confirmButton = { TextButton(onClick = { downloadSrModel() }) { Text("Baixar") } },
+            dismissButton = { TextButton(onClick = { askSrModel = false }) { Text("Agora não") } }
+        )
+    }
+    if (askUpscale) {
+        AlertDialog(
+            onDismissRequest = { askUpscale = false },
+            title = { Text("Salvar em alta resolução") },
+            text = { Text("Indicada para fotos antigas, escaneadas ou pequenas; em foto nova pode perder detalhes. " +
+                "Pode levar alguns minutos. É salva uma cópia com as edições atuais, com até 4096 pontos no lado maior.") },
+            confirmButton = {
+                if (canSaveInFolder) TextButton(onClick = { upscale(true) }) {
+                    Text(if (account.provider == Provider.LOCAL) "Na mesma pasta" else "Na mesma pasta da nuvem")
+                }
+            },
+            dismissButton = { TextButton(onClick = { upscale(false) }) { Text("No celular (Download)") } }
         )
     }
     if (askDiscard) {

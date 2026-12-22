@@ -151,6 +151,62 @@ object PhotoEngine {
         }
     }
 
+    /** Reduz uma foto colorida fazendo a média de cada área. */
+    fun reduce(px: IntArray, w: Int, h: Int, nw: Int, nh: Int): IntArray = IntArray(nw * nh) { i ->
+        val x0 = i % nw * w / nw; val x1 = max(x0 + 1, (i % nw + 1) * w / nw)
+        val y0 = i / nw * h / nh; val y1 = max(y0 + 1, (i / nw + 1) * h / nh)
+        var r = 0; var g = 0; var b = 0
+        for (y in y0 until y1) for (x in x0 until x1) {
+            val c = px[y * w + x]
+            r += c shr 16 and 255; g += c shr 8 and 255; b += c and 255
+        }
+        val n = (x1 - x0) * (y1 - y0)
+        -0x1000000 or ((r + n / 2) / n shl 16) or ((g + n / 2) / n shl 8) or ((b + n / 2) / n)
+    }
+
+    const val SR_TILE = 128
+    private const val SR_PAD = 10
+
+    /**
+     * Amplia 4× em blocos, para caber na memória. Cada bloco leva uma margem extra, descartada
+     * depois, para não aparecerem emendas.
+     * @param run recebe um bloco SR_TILE×SR_TILE (R, G e B separados, 0..1) e devolve o bloco 4× maior.
+     * @param emit recebe cada pedaço pronto: posição, largura, altura e pontos.
+     */
+    fun upscale(
+        px: IntArray, w: Int, h: Int,
+        run: (FloatArray) -> FloatArray,
+        emit: (Int, Int, Int, Int, IntArray) -> Unit,
+        progress: (Float) -> Unit
+    ) {
+        val t = SR_TILE; val step = t - 2 * SR_PAD; val big = t * 4; val n = t * t
+        fun mirror(v: Int, size: Int): Int {
+            if (size == 1) return 0
+            val m = Math.floorMod(v, 2 * size - 2)
+            return if (m < size) m else 2 * size - 2 - m
+        }
+        val total = ((w + step - 1) / step) * ((h + step - 1) / step)
+        var done = 0
+        for (y in 0 until h step step) for (x in 0 until w step step) {
+            val input = FloatArray(3 * n)
+            for (j in 0 until t) for (i in 0 until t) {
+                val c = px[mirror(y - SR_PAD + j, h) * w + mirror(x - SR_PAD + i, w)]
+                input[j * t + i] = (c shr 16 and 255) / 255f
+                input[n + j * t + i] = (c shr 8 and 255) / 255f
+                input[2 * n + j * t + i] = (c and 255) / 255f
+            }
+            val out = run(input)
+            val ow = min(step, w - x) * 4; val oh = min(step, h - y) * 4
+            fun byte(at: Int) = (out[at].coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+            val part = IntArray(ow * oh) { k ->
+                val at = (k / ow + SR_PAD * 4) * big + k % ow + SR_PAD * 4
+                -0x1000000 or (byte(at) shl 16) or (byte(big * big + at) shl 8) or byte(2 * big * big + at)
+            }
+            emit(x * 4, y * 4, ow, oh, part)
+            progress(++done / total.toFloat())
+        }
+    }
+
     /** Aplica o mapa de cores (AB_SIDE×AB_SIDE) sobre a foto, ampliando-o suavemente. */
     fun paint(px: IntArray, w: Int, h: Int, ab: FloatArray): IntArray {
         val n = AB_SIDE * AB_SIDE
