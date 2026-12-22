@@ -64,6 +64,23 @@ fun AppRoot(
                 onChanged = { vm.browser(s.account).let { c -> c.load(); c.loadQuota() } },
                 onMessage = { vm.message = it }
             )
+            is Screen.Editor -> {
+                val ctl = vm.browser(s.account)
+                // Só oferece "mesma pasta" quando a foto está de fato na pasta aberta (não em Recentes ou busca).
+                val inFolder = remember(s.file.id) { ctl.searchResults == null && ctl.items.any { it.id == s.file.id } }
+                EditorScreen(
+                    account = s.account,
+                    file = s.file,
+                    folderId = ctl.currentId,
+                    canSaveInFolder = inFolder,
+                    onClose = { vm.pop() },
+                    onSaved = {
+                        if (inFolder) ctl.load()
+                        vm.pop()
+                    },
+                    onMessage = { vm.message = it }
+                )
+            }
             is Screen.Viewer -> {
                 val files = remember(s.file.id) { vm.browser(s.account).visible.filter { !it.isFolder } }
                 // Fotos e vídeos navegam só entre si; os demais formatos, entre todos os arquivos.
@@ -88,7 +105,11 @@ fun AppRoot(
                         onNext = go(idx + 1),
                         strip = if (isMedia(s.file) && idx >= 0 && list.size > 1) list else emptyList(),
                         onSelect = { open(it) },
-                        onSlideNext = nextPhoto
+                        onSlideNext = nextPhoto,
+                        // GIF fica de fora para não perder a animação.
+                        onEdit = if (FileTypes.kind(s.file) == FileKind.IMAGE && FileTypes.ext(s.file.name) != "gif") {
+                            { vm.push(Screen.Editor(s.account, s.file)) }
+                        } else null
                     )
                 }
             }

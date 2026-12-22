@@ -4,6 +4,14 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.7.0
+- Editor de fotos: botão Editar na tela da foto.
+- Cortar, girar, espelhar e endireitar.
+- Brilho, contraste, saturação, temperatura, sombras, luzes, nitidez e vinheta.
+- 9 filtros com intensidade.
+- Botão Melhorar: correção automática de luz, cor, ruído e nitidez, sem deformar a foto.
+- Desfazer, refazer e comparar com o original. A cópia editada não altera o original.
+
 ## 1.6.0
 - Visual premium em todas as telas, igual ao da tela inicial.
 - Cartão da conta no topo das pastas, com o espaço usado e livre.

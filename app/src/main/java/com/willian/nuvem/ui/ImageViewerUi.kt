@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.RotateLeft
@@ -139,7 +140,8 @@ fun ImageViewerUi(
     name: String,
     onPrev: (() -> Unit)?,
     onNext: (() -> Unit)?,
-    onSlideNext: (() -> Unit)? = onNext
+    onSlideNext: (() -> Unit)? = onNext,
+    onEdit: (() -> Unit)? = null
 ) {
     val prev by rememberUpdatedState(onPrev)
     val next by rememberUpdatedState(onNext)
@@ -242,6 +244,10 @@ fun ImageViewerUi(
                     .padding(horizontal = 12.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
             ) {
+                if (onEdit != null) Pill("Editar", Icons.Filled.Edit, true, true) {
+                    SlideshowState.on = false
+                    onEdit()
+                }
                 Pill("Girar", Icons.Filled.RotateLeft, false, true) { turns -= 1 }
                 Pill("Girar", Icons.Filled.RotateRight, false, true) { turns += 1 }
                 Pill(if (slide) "Parar slides" else "Slides", if (slide) Icons.Filled.Pause else Icons.Filled.Slideshow, slide, true) {

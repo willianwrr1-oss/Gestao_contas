@@ -135,7 +135,8 @@ fun ViewerScreen(
     onNext: (() -> Unit)? = null,
     strip: List<CloudFile> = emptyList(),
     onSelect: (CloudFile) -> Unit = {},
-    onSlideNext: (() -> Unit)? = null
+    onSlideNext: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null
 ) {
     val back = { SlideshowState.on = false; onBack() }
     BackHandler(onBack = back)
@@ -201,7 +202,7 @@ fun ViewerScreen(
             when (kind) {
                 FileKind.AUDIO, FileKind.VIDEO -> MediaContent(account, file, kind, onPrev, onNext, immersive, inPip, back)
                 FileKind.IMAGE, FileKind.PDF, FileKind.TEXT, FileKind.DOCX, FileKind.XLSX, FileKind.PPTX ->
-                    CachedContent(provider, file, kind, onPrev, onNext, onSlideNext)
+                    CachedContent(provider, file, kind, onPrev, onNext, onSlideNext, onEdit)
                 else -> Column(
                     Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -344,7 +345,8 @@ private fun CachedContent(
     kind: FileKind,
     onPrev: (() -> Unit)?,
     onNext: (() -> Unit)?,
-    onSlideNext: (() -> Unit)?
+    onSlideNext: (() -> Unit)?,
+    onEdit: (() -> Unit)?
 ) {
     var progress by remember { mutableStateOf<Float?>(null) }
     val state by produceState<LoadState>(LoadState.Loading, file.id) {
@@ -369,7 +371,7 @@ private fun CachedContent(
             Text(s.msg, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
         }
         is LoadState.Ready -> when (kind) {
-            FileKind.IMAGE -> ImageViewerUi(s.file, file.name, onPrev, onNext, onSlideNext)
+            FileKind.IMAGE -> ImageViewerUi(s.file, file.name, onPrev, onNext, onSlideNext, onEdit)
             FileKind.PDF -> PdfContent(s.file)
             FileKind.TEXT -> TextContent(s.file)
             FileKind.DOCX -> OfficeLines(s.file, FileKind.DOCX)

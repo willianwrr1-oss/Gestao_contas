@@ -44,6 +44,7 @@ sealed interface Screen {
     data object Update : Screen
     data object Recent : Screen
     data object Backup : Screen
+    data class Editor(val account: Account, val file: CloudFile) : Screen
 }
 
 enum class SortBy(val label: String) {
