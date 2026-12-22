@@ -1,5 +1,6 @@
 package com.willian.nuvem.player
 
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
@@ -43,6 +44,22 @@ class PlaybackService : MediaSessionService() {
         sleepEndsAt = System.currentTimeMillis() + minutes * 60_000L
         handler.postDelayed(sleepRunnable, minutes * 60_000L)
     }
+
+    private var enhancer: LoudnessEnhancer? = null
+    private var enhancerSession = 0
+
+    /** Reforça o volume além do máximo do aparelho (0 desliga). Devolve false se o celular não permitir. */
+    fun setBoost(db: Int): Boolean = runCatching {
+        val id = player.audioSessionId
+        if (enhancer == null || enhancerSession != id) {
+            enhancer?.release()
+            enhancer = if (db > 0) LoudnessEnhancer(id) else null
+            enhancerSession = id
+        }
+        enhancer?.setTargetGain(db * 100)
+        enhancer?.enabled = db > 0
+        true
+    }.getOrDefault(false)
 
     companion object {
         @Volatile
@@ -100,6 +117,8 @@ class PlaybackService : MediaSessionService() {
         handler.removeCallbacks(sleepRunnable)
         if (current === this) current = null
         savePosition()
+        enhancer?.release()
+        enhancer = null
         session?.release()
         session = null
         player.release()

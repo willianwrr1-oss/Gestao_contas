@@ -2,6 +2,18 @@
 
 package com.willian.nuvem.ui
 
+import kotlinx.coroutines.launch
+import com.willian.nuvem.Nuvem
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.Rotate90DegreesCw
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.compose.BackHandler
+import android.view.View
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.pm.ActivityInfo
@@ -332,6 +344,29 @@ fun VideoPlayerUi(
     val act = ctx.findActivity()
     val ctl by rememberUpdatedState(controller)
     val info = rememberPlaybackInfo(controller)
+    val scope = rememberCoroutineScope()
+
+    // Giro e espelho ficam lembrados para cada vídeo.
+    val turnKey = "video_giro_$title|$fileSize"
+    var turns by remember { mutableIntStateOf(Nuvem.prefs.getInt(turnKey, 0) and 3) }
+    var flip by remember { mutableStateOf(Nuvem.prefs.getInt(turnKey, 0) and 4 != 0) }
+    var look by remember { mutableStateOf(VideoLook()) }
+    var lightOpen by remember { mutableStateOf(false) }
+    var boost by remember { mutableIntStateOf(0) }
+    var locked by remember { mutableStateOf(false) }
+    var lockHint by remember { mutableStateOf(false) }
+    var video by remember { mutableStateOf<View?>(null) }
+
+    fun saveTurns() { Nuvem.prefs.edit().putInt(turnKey, turns or (if (flip) 4 else 0)).apply() }
+
+    BackHandler(enabled = locked) { lockHint = true }
+    LaunchedEffect(lockHint) {
+        if (lockHint) {
+            delay(2500)
+            lockHint = false
+        }
+    }
+    DisposableEffect(Unit) { onDispose { PlaybackService.current?.setBoost(0) } }
 
     var controls by remember { mutableStateOf(true) }
     var touch by remember { mutableIntStateOf(0) }
@@ -355,8 +390,8 @@ fun VideoPlayerUi(
 
     fun poke() { touch++ }
 
-    LaunchedEffect(controls, info.playing, touch) {
-        if (controls && info.playing) {
+    LaunchedEffect(controls, info.playing, touch, lightOpen) {
+        if (controls && info.playing && !lightOpen) {
             delay(3500)
             controls = false
         }
@@ -536,6 +571,15 @@ fun VideoPlayerUi(
                 (LayoutInflater.from(c).inflate(R.layout.nuvem_player_texture, null) as PlayerView).apply {
                     useController = false
                     keepScreenOn = true
+                    val box = this
+                    videoSurfaceView?.let { v ->
+                        video = v
+                        // Reaplica o giro quando o tamanho da imagem muda (novo vídeo, tela girada, modo de ajuste).
+                        v.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                            val t = view.tag as? Pair<*, *>
+                            if (t != null) view.post { applyTurns(view, box, t.first as Int, t.second as Boolean) }
+                        }
+                    }
                 }
             },
             update = {
@@ -545,6 +589,12 @@ fun VideoPlayerUi(
                     2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                 }
+                val box = it
+                it.videoSurfaceView?.let { v ->
+                    v.tag = turns to flip
+                    applyTurns(v, box, turns, flip)
+                    applyLook(v, look)
+                }
             },
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 scaleX = scale
@@ -553,6 +603,14 @@ fun VideoPlayerUi(
                 translationY = offset.y
             }
         )
+        }
+
+        if (locked && !inPip) {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { lockHint = true }) }) {
+                if (lockHint) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp)) {
+                    Pill("Destravar", Icons.Filled.LockOpen, true, true) { locked = false; controls = true; poke() }
+                }
+            }
         }
 
         if (info.buffering && !inPip) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
@@ -566,7 +624,7 @@ fun VideoPlayerUi(
             ) { Text(it, Modifier.padding(horizontal = 18.dp, vertical = 10.dp), style = MaterialTheme.typography.titleMedium) }
         }
 
-        if (controls && !inPip) {
+        if (controls && !inPip && !locked) {
             Column(Modifier.fillMaxSize()) {
                 if (immersive) {
                     Row(
@@ -600,11 +658,39 @@ fun VideoPlayerUi(
                 Column(
                     Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))).padding(bottom = 8.dp)
                 ) {
+                    if (lightOpen) LightPanel(look, { look = it; poke() }, { lightOpen = false; poke() })
                     SeekRow(info, controller, dark = true)
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (videoLightSupported) Pill("Luz", Icons.Filled.WbSunny, !look.neutral, true) {
+                            lightOpen = !lightOpen
+                            poke()
+                        }
+                        Pill("Girar", Icons.Filled.Rotate90DegreesCw, turns != 0, true) { turns = (turns + 1) % 4; saveTurns(); poke() }
+                        Pill("Espelhar", Icons.Filled.Flip, flip, true) { flip = !flip; saveTurns(); poke() }
+                        Pill(if (boost == 0) "Reforçar som" else "Som +$boost dB", Icons.Filled.VolumeUp, boost != 0, true) {
+                            val wanted = (boost + 6) % 18
+                            if (PlaybackService.current?.setBoost(wanted) == true) boost = wanted
+                            else hud = "Reforço de som indisponível"
+                            poke()
+                        }
+                        Pill("Capturar", Icons.Filled.PhotoCamera, false, true) {
+                            val v = video
+                            val size = ctl?.videoSize
+                            val at = ctl?.currentPosition ?: 0L
+                            if (v != null) scope.launch {
+                                hud = try {
+                                    captureFrame(v, size?.width ?: 0, size?.height ?: 0, turns, flip, title, at)
+                                    "Quadro salvo em Download/Nuvem"
+                                } catch (e: Exception) {
+                                    "Falha ao capturar: ${e.message}"
+                                }
+                            }
+                            poke()
+                        }
+                        Pill("Travar", Icons.Filled.Lock, false, true) { locked = true; lightOpen = false; lockHint = true }
                         SpeedPill(info, controller, dark = true)
                         Pill(
                             when (fit) { 1 -> "Preencher"; 2 -> "Cortar"; else -> "Ajustar" },

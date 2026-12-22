@@ -4,6 +4,11 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.9.0
+- Vídeo: botão Luz para clarear cenas escuras, com sombras, brilho, contraste, saturação e nitidez.
+- Girar e espelhar só a imagem do vídeo (fica lembrado).
+- Reforço de som, captura de quadro e trava dos controles.
+
 ## 1.8.0
 - Fotos antigas: Restaurar (tira o amarelado, recupera o contraste e suaviza o granulado).
 - Colorir com IA no próprio celular, com controle de intensidade. O modelo é baixado uma vez.
