@@ -5,6 +5,7 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.hypot
 
 /**
  * Colorização com o modelo DDColor (versão pequena). O modelo só estima a cor (canais a e b);
@@ -27,7 +28,12 @@ object ColorModel {
                 OnnxTensor.createTensor(env, input, longArrayOf(1, 3, SIDE.toLong(), SIDE.toLong())).use { tensor ->
                     session.run(mapOf(session.inputNames.first() to tensor)).use { result ->
                         val out = (result.get(0) as OnnxTensor).floatBuffer
-                        return FloatArray(2 * n).also { out.get(it) }
+                        val ab = FloatArray(2 * n).also { out.get(it) }
+                        // Se a cor vier praticamente nula, avisa em vez de fingir que coloriu.
+                        var chroma = 0.0
+                        for (i in 0 until n) chroma += hypot(ab[i], ab[n + i])
+                        check(chroma / n >= 2.0) { "o modelo não devolveu cor neste celular." }
+                        return ab
                     }
                 }
             }

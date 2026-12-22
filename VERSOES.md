@@ -4,6 +4,9 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.9.1
+- Correção do Colorir: troca do modelo de IA (o anterior não devolvia cor). Baixa o novo uma vez.
+
 ## 1.9.0
 - Vídeo: botão Luz para clarear cenas escuras, com sombras, brilho, contraste, saturação e nitidez.
 - Girar e espelhar só a imagem do vídeo (fica lembrado).

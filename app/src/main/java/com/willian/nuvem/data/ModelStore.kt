@@ -14,15 +14,17 @@ import java.security.MessageDigest
 /** Guarda o modelo de cores (DDColor tiny, Apache-2.0). É baixado uma única vez e conferido por SHA-256. */
 object ModelStore {
     private const val URL =
-        "https://huggingface.co/RonngZ/free-tool-models/resolve/main/image-colorizer/ddcolor-tiny-256-fp16.onnx"
-    private const val SHA256 = "c50ff07e9c02285208bac88130dce46c3eb0961464f01e4597fe8f663761f8c7"
+        "https://huggingface.co/toolsmonk/ddcolor-tiny/resolve/main/ddcolor_tiny_512_int8.onnx"
+    private const val SHA256 = "e983347272b8e218edc974a0af2bd66f53b73212abb800e103c64806e4c14a14"
     const val SIZE_LABEL = "cerca de 110 MB"
 
-    val file: File get() = File(Nuvem.app.filesDir, "modelos/ddcolor-tiny-256.onnx")
+    val file: File get() = File(Nuvem.app.filesDir, "modelos/ddcolor-tiny-512.onnx")
     val ready: Boolean get() = file.exists()
 
     suspend fun download(onProgress: (Float?) -> Unit) = withContext(Dispatchers.IO) {
         file.parentFile?.mkdirs()
+        // Apaga o modelo da 1.8.0, que não devolvia cor, para liberar espaço.
+        File(file.parentFile, "ddcolor-tiny-256.onnx").delete()
         val tmp = File(file.path + ".part")
         try {
             OkHttpClient().newCall(Request.Builder().url(URL).build()).execute().use { r ->

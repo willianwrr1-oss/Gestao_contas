@@ -72,7 +72,7 @@ object PhotoEngine {
     fun lum(c: Int) = ((c shr 16 and 255) * 77 + (c shr 8 and 255) * 150 + (c and 255) * 29) shr 8
 
     /** Lado do mapa de cores que o modelo devolve. */
-    const val AB_SIDE = 256
+    const val AB_SIDE = 512
 
     private fun linear(c: Float): Float = if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
     private fun gamma(c: Float): Int {
