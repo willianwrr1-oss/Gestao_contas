@@ -1,5 +1,6 @@
 package com.willian.nuvem.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -118,9 +119,14 @@ fun TrashScreen(account: Account, onBack: () -> Unit, onChanged: () -> Unit, onM
                 loadError != null -> Text(loadError ?: "", Modifier.align(Alignment.Center).padding(24.dp), color = MaterialTheme.colorScheme.error)
                 list == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 list.isEmpty() -> Text("A lixeira está vazia", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else -> LazyColumn(Modifier.fillMaxSize()) {
+                else -> LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     items(list, key = { it.id }) { f ->
                         val kind = FileTypes.kind(f)
+                        PremiumCard {
                         Column {
                             ListItem(
                                 leadingContent = { Icon(kindIcon(kind), null, tint = kindColor(kind)) },
@@ -143,6 +149,7 @@ fun TrashScreen(account: Account, onBack: () -> Unit, onChanged: () -> Unit, onM
                                     Text("  Excluir definitivamente")
                                 }
                             }
+                        }
                         }
                     }
                 }

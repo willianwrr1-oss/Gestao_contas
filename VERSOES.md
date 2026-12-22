@@ -4,6 +4,12 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.6.0
+- Visual premium em todas as telas, igual ao da tela inicial.
+- Cartão da conta no topo das pastas, com o espaço usado e livre.
+- Pastas, arquivos, recentes e lixeira em cartões.
+- Tema escuro por padrão; o claro continua disponível em Ajustes.
+
 ## 1.5.0
 - Tela inicial separada por serviço (Google Drive, OneDrive e Mega), em cartões que abrem e fecham.
 - Tela de pastas com pastas em cartões e filtro por tipo de arquivo.

@@ -1,5 +1,9 @@
 package com.willian.nuvem.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,15 +55,22 @@ fun RecentScreen(onBack: () -> Unit, onOpen: (Account, CloudFile) -> Unit) {
                 Text("Os arquivos que você abrir aparecem aqui.")
             }
         } else {
-            LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            LazyColumn(
+                Modifier.padding(pad).fillMaxSize(),
+                contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 items(list, key = { it.accountId + "|" + it.file.id }) { r ->
                     val a = byId.getValue(r.accountId)
+                    PremiumCard {
                     ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable { onOpen(a, r.file) },
                         leadingContent = { Thumb(a, r.file, 26.dp, 200, Modifier.size(48.dp)) },
                         headlineContent = { Text(r.file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text("${a.provider.label} · ${fmtDate(r.at)}") }
+                        supportingContent = { Text("${a.provider.label} · ${fmtDate(r.at)}", color = accent(a.provider)) }
                     )
+                    }
                 }
             }
         }

@@ -1,5 +1,14 @@
 package com.willian.nuvem.ui
 
+import kotlin.math.roundToInt
+import com.willian.nuvem.data.Quota
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.filled.ViewAgenda
@@ -145,11 +154,22 @@ fun BrowserScreen(
                         )
                         LaunchedEffect(Unit) { focus.requestFocus() }
                     } else {
-                        Text(
-                            ctl.stack.lastOrNull()?.name ?: ctl.account.email.ifEmpty { ctl.account.name },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column {
+                            Text(
+                                ctl.stack.lastOrNull()?.name
+                                    ?: if (isLocal) "Este celular" else ctl.account.email.ifEmpty { ctl.account.name }.substringBefore("@"),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                ctl.account.provider.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accent(ctl.account.provider),
+                                maxLines = 1
+                            )
+                        }
                     }
                 },
                 navigationIcon = {
@@ -203,7 +223,7 @@ fun BrowserScreen(
                     }
                 }
                 if (ctl.stack.isEmpty()) {
-                    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { QuotaLine(ctl.quota) }
+                    AccountHeader(ctl.account, ctl.quota)
                 }
             }
 
@@ -338,6 +358,7 @@ fun BrowserScreen(
 private fun FileRow(account: Account, f: CloudFile, onClick: () -> Unit, onDownload: () -> Unit, onTrash: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val kind = FileTypes.kind(f)
+    PremiumCard {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         leadingContent = { Thumb(account, f, 26.dp, 128, Modifier.size(44.dp)) },
@@ -367,6 +388,7 @@ private fun FileRow(account: Account, f: CloudFile, onClick: () -> Unit, onDownl
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent)
     )
+    }
 }
 
 private fun viewIcon(v: ViewMode) = when (v) {
@@ -432,12 +454,17 @@ private fun FolderCard(f: CloudFile, onClick: () -> Unit, onTrash: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(kindIcon(FileKind.FOLDER), null, Modifier.size(34.dp), tint = kindColor(FileKind.FOLDER))
+                Box(
+                    Modifier.padding(top = 4.dp, bottom = 4.dp).size(44.dp).clip(RoundedCornerShape(14.dp))
+                        .background(kindColor(FileKind.FOLDER).copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(kindIcon(FileKind.FOLDER), null, Modifier.size(28.dp), tint = kindColor(FileKind.FOLDER)) }
                 Spacer(Modifier.weight(1f))
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Opções") }
@@ -450,11 +477,61 @@ private fun FolderCard(f: CloudFile, onClick: () -> Unit, onTrash: () -> Unit) {
                     }
                 }
             }
-            Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 8.dp))
+            Text(
+                f.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(end = 8.dp)
+            )
             val date = fmtDate(f.modified)
             if (date.isNotEmpty()) Text(
                 date,
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** Cartão do topo da conta: serviço, e-mail e espaço, com a cor do serviço. */
+@Composable
+private fun AccountHeader(account: Account, quota: Quota?) {
+    val color = accent(account.provider)
+    val base = MaterialTheme.colorScheme.surfaceContainer
+    Column(
+        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(listOf(color.copy(alpha = 0.30f).compositeOver(base), base)))
+            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(providerIcon(account.provider), color, 44)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(
+                    if (account.provider == Provider.LOCAL) "Este celular" else account.email.ifEmpty { account.name },
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    when {
+                        quota == null -> "Lendo o espaço…"
+                        quota.total > 0 -> "${fmtSize(quota.used)} de ${fmtSize(quota.total)}"
+                        else -> "${fmtSize(quota.used)} usados"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (quota != null && quota.total > 0) Text(
+                "${(quota.fraction * 100).roundToInt()}%",
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold
+            )
+        }
+        if (quota != null && quota.total > 0) {
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = 0.18f))) {
+                Box(Modifier.fillMaxWidth(quota.fraction.coerceIn(0f, 1f)).height(8.dp).background(color))
+            }
+            Text(
+                "${fmtSize((quota.total - quota.used).coerceAtLeast(0))} livres",
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

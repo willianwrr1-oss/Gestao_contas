@@ -97,7 +97,10 @@ fun GridItem(
     onTrash: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
-    Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(4.dp)) {
+    Column(
+        Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(onClick = onClick).padding(6.dp)
+    ) {
         Box {
             Thumb(account, f, mode.icon.dp, mode.px, Modifier.fillMaxWidth().aspectRatio(1f))
             Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {

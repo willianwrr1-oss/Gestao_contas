@@ -91,27 +91,9 @@ import com.willian.nuvem.data.fmtSize
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Cores do painel escuro da tela inicial (usadas também nos diálogos dela). */
-private val Painel = darkColorScheme(
-    primary = Color(0xFF8AA4FF),
-    onPrimary = Color(0xFF0B1024),
-    secondaryContainer = Color(0xFF2A3566),
-    onSecondaryContainer = Color(0xFFE0E6FF),
-    background = Color(0xFF0B1024),
-    onBackground = Color(0xFFEEF1FF),
-    surface = Color(0xFF0B1024),
-    onSurface = Color(0xFFEEF1FF),
-    surfaceVariant = Color(0xFF232C55),
-    onSurfaceVariant = Color(0xFFAAB4DE),
-    surfaceContainerLow = Color(0xFF141B38),
-    surfaceContainer = Color(0xFF141B38),
-    surfaceContainerHigh = Color(0xFF1A2244),
-    surfaceContainerHighest = Color(0xFF222B55),
-    outlineVariant = Color(0xFF232C55),
-    error = Color(0xFFFFB4AB)
-)
+private val Painel = PremiumDark
 
-private fun accent(p: Provider): Color = when (p) {
+internal fun accent(p: Provider): Color = when (p) {
     Provider.LOCAL -> Color(0xFFF2A632)
     Provider.GOOGLE -> Color(0xFF5B7CFF)
     Provider.ONEDRIVE -> Color(0xFF22BFAE)
@@ -304,7 +286,7 @@ private fun Panel(vm: AppViewModel, onAdd: (Provider) -> Unit) {
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Tema das outras telas")
+                            Text("Tema das telas internas")
                             Text(
                                 "A tela inicial é sempre escura.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -312,7 +294,7 @@ private fun Panel(vm: AppViewModel, onAdd: (Provider) -> Unit) {
                             )
                         }
                         TextButton(onClick = { vm.cycleTheme() }) {
-                            Text(when (vm.themeMode) { 1 -> "Claro"; 2 -> "Escuro"; else -> "Automático" })
+                            Text(if (vm.themeMode == 1) "Claro" else "Escuro")
                         }
                     }
                     TextButton(onClick = { showSettings = false; vm.push(Screen.Update) }) { Text("Atualização do app") }

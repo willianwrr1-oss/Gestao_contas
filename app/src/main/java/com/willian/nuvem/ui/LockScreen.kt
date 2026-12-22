@@ -25,7 +25,7 @@ fun LockScreen(onUnlock: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(Icons.Filled.Lock, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
+        IconBadge(Icons.Filled.Lock, MaterialTheme.colorScheme.primary, 112)
         Spacer(Modifier.height(16.dp))
         Text("Next Drive bloqueado", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(24.dp))

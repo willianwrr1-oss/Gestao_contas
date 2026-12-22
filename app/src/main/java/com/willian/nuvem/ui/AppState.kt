@@ -368,7 +368,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cycleTheme() {
-        themeMode = (themeMode + 1) % 3
+        themeMode = if (themeMode == 1) 0 else 1
         Nuvem.prefs.edit().putInt("theme", themeMode).apply()
     }
 

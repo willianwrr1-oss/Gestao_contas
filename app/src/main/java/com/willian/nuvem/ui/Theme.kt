@@ -1,6 +1,5 @@
 package com.willian.nuvem.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -12,45 +11,49 @@ import android.app.Activity
 import androidx.core.view.WindowCompat
 
 private val Light = lightColorScheme(
-    primary = Color(0xFF1565C0),
+    primary = Color(0xFF3553D1),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD6E3FF),
-    onPrimaryContainer = Color(0xFF001B3E),
-    secondary = Color(0xFF545F71),
-    secondaryContainer = Color(0xFFD8E3F8),
-    background = Color(0xFFF8F9FF),
-    surface = Color(0xFFF8F9FF),
-    surfaceVariant = Color(0xFFE0E2EC),
-    surfaceContainer = Color(0xFFECEDF4),
-    onSurface = Color(0xFF191C20),
-    onSurfaceVariant = Color(0xFF44474F),
+    primaryContainer = Color(0xFFDDE3FF),
+    onPrimaryContainer = Color(0xFF0B1B5C),
+    secondaryContainer = Color(0xFFE2E7FB),
+    onSecondaryContainer = Color(0xFF17235A),
+    background = Color(0xFFF3F5FC),
+    surface = Color(0xFFF3F5FC),
+    surfaceVariant = Color(0xFFE3E7F5),
+    onSurface = Color(0xFF121833),
+    onSurfaceVariant = Color(0xFF4B5378),
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFFFFFFF),
+    surfaceContainerHighest = Color(0xFFFFFFFF),
+    outlineVariant = Color(0xFFDCE1F2),
     error = Color(0xFFBA1A1A)
 )
 
-private val Dark = darkColorScheme(
-    primary = Color(0xFFA9C7FF),
-    onPrimary = Color(0xFF002F65),
-    primaryContainer = Color(0xFF00468C),
-    onPrimaryContainer = Color(0xFFD6E3FF),
-    secondary = Color(0xFFBCC7DB),
-    secondaryContainer = Color(0xFF3C4758),
-    background = Color(0xFF111318),
-    surface = Color(0xFF111318),
-    surfaceVariant = Color(0xFF44474F),
-    surfaceContainer = Color(0xFF1D2024),
-    onSurface = Color(0xFFE2E2E9),
-    onSurfaceVariant = Color(0xFFC4C6D0),
+/** Visual escuro do app (o mesmo da tela inicial). */
+internal val PremiumDark = darkColorScheme(
+    primary = Color(0xFF8AA4FF),
+    onPrimary = Color(0xFF0B1024),
+    secondaryContainer = Color(0xFF2A3566),
+    onSecondaryContainer = Color(0xFFE0E6FF),
+    background = Color(0xFF0B1024),
+    onBackground = Color(0xFFEEF1FF),
+    surface = Color(0xFF0B1024),
+    onSurface = Color(0xFFEEF1FF),
+    surfaceVariant = Color(0xFF232C55),
+    onSurfaceVariant = Color(0xFFAAB4DE),
+    surfaceContainerLow = Color(0xFF141B38),
+    surfaceContainer = Color(0xFF141B38),
+    surfaceContainerHigh = Color(0xFF1A2244),
+    surfaceContainerHighest = Color(0xFF222B55),
+    outlineVariant = Color(0xFF232C55),
     error = Color(0xFFFFB4AB)
 )
 
-/** mode: 0 = seguir o sistema, 1 = claro, 2 = noturno */
+/** mode: 1 = claro; qualquer outro valor = escuro (padrão). */
 @Composable
 fun NuvemTheme(mode: Int, content: @Composable () -> Unit) {
-    val dark = when (mode) {
-        1 -> false
-        2 -> true
-        else -> isSystemInDarkTheme()
-    }
+    val dark = mode != 1
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
@@ -58,5 +61,5 @@ fun NuvemTheme(mode: Int, content: @Composable () -> Unit) {
         c.isAppearanceLightStatusBars = !dark
         c.isAppearanceLightNavigationBars = !dark
     }
-    MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
+    MaterialTheme(colorScheme = if (dark) PremiumDark else Light, content = content)
 }
