@@ -4,6 +4,9 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.9.2
+- Colorir agora funciona em foto antiga impressa (com pontilhado). Nessas fotos demora mais.
+
 ## 1.9.1
 - Correção do Colorir: troca do modelo de IA (o anterior não devolvia cor). Baixa o novo uma vez.
 

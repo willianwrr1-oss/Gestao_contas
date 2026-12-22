@@ -1,6 +1,7 @@
 package com.willian.nuvem.data
 
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -91,6 +92,63 @@ object PhotoEngine {
         val g = gamma(-0.9689f * x + 1.8758f * y + 0.0415f * z)
         val bl = gamma(0.0557f * x - 0.2040f * y + 1.0570f * z)
         return -0x1000000 or (r shl 16) or (g shl 8) or bl
+    }
+
+    /** Reduz um cinza para AB_SIDE×AB_SIDE fazendo a média de cada área (não cria padrões falsos). */
+    fun shrink(gray: IntArray, w: Int, h: Int): FloatArray {
+        val s = AB_SIDE
+        return FloatArray(s * s) { i ->
+            val x0 = i % s * w / s; val x1 = max(x0 + 1, (i % s + 1) * w / s)
+            val y0 = i / s * h / s; val y1 = max(y0 + 1, (i / s + 1) * h / s)
+            var sum = 0
+            for (y in y0 until y1) for (x in x0 until x1) sum += gray[y * w + x]
+            sum / (255f * (x1 - x0) * (y1 - y0))
+        }
+    }
+
+    private class Prep(val radius: Int, val color: Float, val space: Float, val lo: Float, val hi: Float,
+                       val gamma: Float, val passes: Int)
+
+    /**
+     * Foto impressa tem retícula (pontinhos) e a IA deixa de enxergar os objetos. Estas versões
+     * alisadas, usadas só para a IA escolher as cores, resolvem isso.
+     */
+    private val preps = listOf(
+        Prep(4, 0.15f, 5f, 0f, 1f, 1f, 2),
+        Prep(4, 0.15f, 5f, 0.1f, 0.9f, 1f, 2),
+        Prep(5, 0.30f, 7f, 0.1f, 0.9f, 1f, 2),
+        Prep(4, 0.15f, 5f, 0.15f, 0.8f, 1.6f, 1)
+    )
+    val SMOOTH_COUNT: Int get() = preps.size
+
+    /** Versão alisada número `k` de uma imagem AB_SIDE×AB_SIDE com valores de 0 a 1. */
+    fun smoothed(src: FloatArray, k: Int): FloatArray {
+        val p = preps[k]
+        var img = FloatArray(src.size) { ((src[it] - p.lo) / (p.hi - p.lo)).coerceIn(0f, 1f).pow(p.gamma) }
+        repeat(p.passes) { img = bilateral(img, p.radius, p.color, p.space) }
+        return img
+    }
+
+    /** Alisa as áreas parecidas sem apagar os contornos. */
+    private fun bilateral(img: FloatArray, r: Int, sigmaColor: Float, sigmaSpace: Float): FloatArray {
+        val s = AB_SIDE
+        val dxs = ArrayList<Int>(); val dys = ArrayList<Int>(); val near = ArrayList<Float>()
+        for (dy in -r..r) for (dx in -r..r) if (dx * dx + dy * dy <= r * r) {
+            dxs.add(dx); dys.add(dy); near.add(exp(-(dx * dx + dy * dy) / (2f * sigmaSpace * sigmaSpace)))
+        }
+        val ox = dxs.toIntArray(); val oy = dys.toIntArray(); val ws = near.toFloatArray()
+        val tone = FloatArray(1001) { val d = it / 1000f; exp(-(d * d) / (2f * sigmaColor * sigmaColor)) }
+        fun mirror(v: Int) = if (v < 0) -v else if (v >= s) 2 * s - 2 - v else v
+        return FloatArray(s * s) { i ->
+            val x = i % s; val y = i / s; val c = img[i]
+            var sum = 0f; var total = 0f
+            for (k in ox.indices) {
+                val v = img[mirror(y + oy[k]) * s + mirror(x + ox[k])]
+                val weight = ws[k] * tone[(abs(v - c) * 1000f).toInt()]
+                sum += v * weight; total += weight
+            }
+            sum / total
+        }
     }
 
     /** Aplica o mapa de cores (AB_SIDE×AB_SIDE) sobre a foto, ampliando-o suavemente. */

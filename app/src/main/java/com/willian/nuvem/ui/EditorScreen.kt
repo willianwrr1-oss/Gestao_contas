@@ -159,9 +159,7 @@ private fun colorize(preview: Bitmap): Bitmap {
     val h = preview.height
     val px = PhotoIO.pixels(preview)
     PhotoEngine.restore(px, w, h, 1f)
-    val base = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
-    val small = Bitmap.createScaledBitmap(base, ColorModel.SIDE, ColorModel.SIDE, true)
-    val gray = PhotoIO.pixels(small).map { PhotoEngine.lum(it) }.toIntArray()
+    val gray = PhotoEngine.shrink(IntArray(px.size) { PhotoEngine.lum(px[it]) }, w, h)
     val ab = ColorModel.predict(ModelStore.file.absolutePath, gray)
     return Bitmap.createBitmap(PhotoEngine.paint(px, w, h, ab), w, h, Bitmap.Config.ARGB_8888)
 }
