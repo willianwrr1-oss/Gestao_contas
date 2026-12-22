@@ -29,6 +29,9 @@ import com.willian.nuvem.ui.SplashScreen
 import net.openid.appauth.AuthState
 import net.openid.appauth.AuthorizationException
 import net.openid.appauth.AuthorizationResponse
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : FragmentActivity() {
     private var locked by mutableStateOf(false)
@@ -44,6 +47,10 @@ class MainActivity : FragmentActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             onAuthResult(res.data)
         }
+    private val exportLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { vm.exportBackup(it) }
+    private val importLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) vm.importUri = it }
     private val notifLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -61,7 +68,7 @@ class MainActivity : FragmentActivity() {
                 when {
                     splash -> SplashScreen { if (splash) { splash = false; if (locked) authenticate() } }
                     locked -> LockScreen(onUnlock = ::authenticate)
-                    else -> AppRoot(vm, ::startLogin)
+                    else -> AppRoot(vm, ::startLogin, ::startExport) { importLauncher.launch(arrayOf("*/*")) }
                 }
             }
         }
@@ -108,6 +115,12 @@ class MainActivity : FragmentActivity() {
             .setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
             .build()
         prompt.authenticate(info)
+    }
+
+    private fun startExport(password: String) {
+        vm.prepareExport(password)
+        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        exportLauncher.launch("NextDrive-$day.ndbk")
     }
 
     private fun startLogin(p: Provider) {

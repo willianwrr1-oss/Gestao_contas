@@ -222,6 +222,7 @@ private fun Panel(vm: AppViewModel, onAdd: (Provider) -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(8.dp)
                     )
+                    TextButton(onClick = { vm.push(Screen.Backup) }) { Text("Importar configurações salvas") }
                 }
             }
         }
@@ -295,6 +296,7 @@ private fun Panel(vm: AppViewModel, onAdd: (Provider) -> Unit) {
                         }
                     }
                     TextButton(onClick = { showSettings = false; vm.push(Screen.Update) }) { Text("Atualização do app") }
+                    TextButton(onClick = { showSettings = false; vm.push(Screen.Backup) }) { Text("Exportar e importar configurações") }
                 }
             },
             confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Fechar") } }

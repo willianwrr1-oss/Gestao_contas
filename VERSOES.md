@@ -4,6 +4,9 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.3.0
+- Exportar e importar configurações: contas conectadas, etiquetas e ajustes, em arquivo protegido por senha.
+
 ## 1.2.0
 - Novo nome: Next Drive, com novo ícone e abertura animada.
 - Tela inicial em painel escuro, com o espaço somado de todas as contas e menu embaixo.

@@ -35,6 +35,12 @@ object Recents {
         }.getOrDefault(emptyList())
     }
 
+    /** Relê do disco (depois de importar configurações). */
+    fun reload() {
+        loaded = false
+        load()
+    }
+
     fun add(accountId: String, f: CloudFile) {
         load()
         val rest = items.filterNot { it.accountId == accountId && it.file.id == f.id }

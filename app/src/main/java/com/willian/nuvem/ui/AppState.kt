@@ -13,21 +13,26 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.willian.nuvem.Nuvem
 import com.willian.nuvem.data.Account
+import com.willian.nuvem.data.Backup
 import com.willian.nuvem.data.CloudFile
 import com.willian.nuvem.data.Downloader
 import com.willian.nuvem.data.FileTypes
 import com.willian.nuvem.data.Provider
 import com.willian.nuvem.data.Quota
+import com.willian.nuvem.data.Recents
 import com.willian.nuvem.provider.MegaApi
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import net.openid.appauth.AuthState
+import com.willian.nuvem.update.UpdateManager
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import net.openid.appauth.AuthState
 
 sealed interface Screen {
     data object Home : Screen
@@ -36,6 +41,7 @@ sealed interface Screen {
     data class Viewer(val account: Account, val file: CloudFile) : Screen
     data object Update : Screen
     data object Recent : Screen
+    data object Backup : Screen
 }
 
 enum class SortBy(val label: String) {
@@ -338,6 +344,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun cycleTheme() {
         themeMode = (themeMode + 1) % 3
         Nuvem.prefs.edit().putInt("theme", themeMode).apply()
+    }
+
+    // ---- exportar / importar configurações ----
+
+    /** Senha digitada para exportar; fica só na memória até o usuário escolher onde salvar. */
+    private var exportPassword: String? = null
+
+    /** Arquivo escolhido para importar, aguardando a senha. */
+    var importUri by mutableStateOf<Uri?>(null)
+
+    fun prepareExport(password: String) {
+        exportPassword = password
+    }
+
+    fun exportBackup(uri: Uri?) {
+        val password = exportPassword
+        exportPassword = null
+        if (uri == null) return
+        if (password == null) {
+            message = "A exportação foi interrompida. Tente de novo."
+            return
+        }
+        viewModelScope.launch {
+            busy = true
+            message = try {
+                val n = withContext(Dispatchers.IO) { Backup.export(uri, password) }
+                "Arquivo salvo com $n conta(s)."
+            } catch (e: Exception) {
+                "Falha ao exportar: ${e.message}"
+            }
+            busy = false
+        }
+    }
+
+    fun importBackup(password: String) {
+        val uri = importUri ?: return
+        importUri = null
+        viewModelScope.launch {
+            busy = true
+            message = try {
+                val n = withContext(Dispatchers.IO) { Backup.import(uri, password) }
+                "Configurações restauradas: $n conta(s)."
+            } catch (e: Exception) {
+                "Falha ao importar: ${e.message}"
+            }
+            browsers.clear()
+            themeMode = Nuvem.prefs.getInt("theme", 0)
+            lockOn = Nuvem.prefs.getBoolean("lock", true)
+            Recents.reload()
+            UpdateManager.init(Nuvem.app)
+            busy = false
+        }
     }
 
     fun removeAccount(a: Account) {

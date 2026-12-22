@@ -28,7 +28,12 @@ import com.willian.nuvem.data.Provider
 import com.willian.nuvem.data.Recents
 
 @Composable
-fun AppRoot(vm: AppViewModel, onAdd: (Provider) -> Unit) {
+fun AppRoot(
+    vm: AppViewModel,
+    onAdd: (Provider) -> Unit,
+    onExport: (String) -> Unit,
+    onPickBackup: () -> Unit
+) {
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(vm.message) {
         vm.message?.let {
@@ -51,6 +56,7 @@ fun AppRoot(vm: AppViewModel, onAdd: (Provider) -> Unit) {
                 } else null
             )
             is Screen.Update -> UpdateScreen(onBack = { vm.pop() })
+            is Screen.Backup -> BackupScreen(vm, onBack = { vm.pop() }, onExport = onExport, onPickFile = onPickBackup)
             is Screen.Recent -> RecentScreen(onBack = { vm.pop() }, onOpen = { a, f -> vm.push(Screen.Viewer(a, f)) })
             is Screen.Trash -> TrashScreen(
                 account = s.account,
