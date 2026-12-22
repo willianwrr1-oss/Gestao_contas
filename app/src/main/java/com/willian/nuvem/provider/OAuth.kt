@@ -59,11 +59,13 @@ object OAuthConfig {
 /** Guarda o estado do login de uma conta e entrega um token de acesso sempre válido. */
 class OAuthSession(private val accountId: String) {
     private var state: AuthState? = null
+    private var saved: String? = null
 
     private fun loadState(): AuthState {
         state?.let { return it }
         val json = Nuvem.accounts.secret(accountId)
             ?: throw IOException("Login não encontrado. Remova a conta e adicione de novo.")
+        saved = json
         return AuthState.jsonDeserialize(json).also { state = it }
     }
 
@@ -77,7 +79,12 @@ class OAuthSession(private val accountId: String) {
             return@suspendCancellableCoroutine
         }
         st.performActionWithFreshTokens(Nuvem.authService) { accessToken, _, ex ->
-            Nuvem.accounts.setSecret(accountId, st.jsonSerializeString())
+            // Cifrar e gravar em disco a cada pedido travava a tela; só grava quando o token é renovado.
+            val now = st.jsonSerializeString()
+            if (now != saved) {
+                saved = now
+                Nuvem.accounts.setSecret(accountId, now)
+            }
             if (accessToken != null) cont.resume(accessToken)
             else cont.resumeWithException(
                 IOException(ex?.errorDescription ?: "Sessão expirada. Remova a conta e adicione de novo.")

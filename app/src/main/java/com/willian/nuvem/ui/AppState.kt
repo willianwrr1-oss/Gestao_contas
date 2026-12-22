@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -100,8 +101,8 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
         Nuvem.prefs.edit().putString("view", v.name).apply()
     }
 
-    val visible: List<CloudFile>
-        get() {
+    /** Filtrada e ordenada só quando a pasta, a busca ou a ordem mudam (não a cada redesenho da tela). */
+    val visible: List<CloudFile> by derivedStateOf {
             val base = searchResults
                 ?: if (query.isBlank()) items else items.filter { it.name.contains(query.trim(), ignoreCase = true) }
             val cmp: Comparator<CloudFile> = when (sort) {
@@ -111,8 +112,11 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
                 SortBy.DATE_OLD -> compareBy<CloudFile> { it.modified }
                 SortBy.SIZE_BIG -> compareByDescending<CloudFile> { it.size }
             }
-            return base.sortedWith(compareByDescending<CloudFile> { it.isFolder }.then(cmp))
-        }
+            base.sortedWith(compareByDescending<CloudFile> { it.isFolder }.then(cmp))
+    }
+
+    /** Última lista lida de cada pasta: voltar ou reabrir aparece na hora, e a atualização vem por trás. */
+    private val folderCache = HashMap<String, List<CloudFile>>()
 
     /** Posição da rolagem: fica guardada aqui para sobreviver à troca de tela (abrir arquivo e voltar). */
     val listState = androidx.compose.foundation.lazy.LazyListState()
@@ -146,22 +150,34 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
     fun load() {
         job?.cancel()
         job = scope.launch {
+            val folder = currentId
+            val key = folder.orEmpty()
+            val cached = folderCache[key]
+            // Nunca mostra o conteúdo da pasta anterior enquanto a nova carrega.
+            items = cached.orEmpty()
             loading = true
             error = null
+            if (cached != null) restoreScroll()
             try {
-                items = provider.list(currentId)
-                pendingRestore?.let { p ->
-                    pendingRestore = null
-                    listState.scrollToItem(p.li, p.lo)
-                    gridState.scrollToItem(p.gi, p.go)
-                }
+                val fresh = provider.list(folder)
+                folderCache[key] = fresh
+                items = fresh
+                restoreScroll()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: e.toString()
+                if (cached == null) error = e.message ?: e.toString()
+                else onMessage("Não foi possível atualizar: ${e.message}")
             }
             loading = false
         }
+    }
+
+    private suspend fun restoreScroll() {
+        val p = pendingRestore ?: return
+        pendingRestore = null
+        listState.scrollToItem(p.li, p.lo)
+        gridState.scrollToItem(p.gi, p.go)
     }
 
     fun loadQuota() {
@@ -230,6 +246,9 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
                 provider.trash(f)
                 onMessage(if (account.provider == Provider.ONEDRIVE) "Movido para a lixeira do OneDrive." else "Movido para a lixeira.")
                 items = items.filter { it.id != f.id }
+                folderCache.keys.toList().forEach { k ->
+                    folderCache[k] = folderCache.getValue(k).filter { it.id != f.id }
+                }
                 searchResults = searchResults?.filter { it.id != f.id }
                 loadQuota()
             } catch (e: Exception) {

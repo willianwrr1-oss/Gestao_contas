@@ -4,6 +4,11 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.4.0
+- Mais rápido: pastas já visitadas abrem na hora e atualizam por trás.
+- Menos travadas ao listar arquivos (Mega, Google Drive e OneDrive).
+- Miniaturas ficam guardadas no aparelho e não são baixadas de novo.
+
 ## 1.3.0
 - Exportar e importar configurações: contas conectadas, etiquetas e ajustes, em arquivo protegido por senha.
 

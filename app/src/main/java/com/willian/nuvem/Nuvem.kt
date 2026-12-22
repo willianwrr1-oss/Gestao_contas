@@ -70,7 +70,7 @@ object Nuvem {
         positions = PositionStore(app)
         prefs = app.getSharedPreferences("ui", Context.MODE_PRIVATE)
         com.willian.nuvem.update.UpdateManager.init(app)
-        cleanCache()
+        kotlin.concurrent.thread(name = "limpeza") { cleanCache() }
     }
 
     fun provider(a: Account): CloudProvider {
@@ -96,5 +96,7 @@ object Nuvem {
     private fun cleanCache() {
         val limit = System.currentTimeMillis() - 2L * 24 * 3600 * 1000
         File(app.cacheDir, "viewer").listFiles()?.forEach { if (it.lastModified() < limit) it.delete() }
+        val old = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+        File(app.cacheDir, "thumbs").listFiles()?.forEach { if (it.lastModified() < old) it.delete() }
     }
 }

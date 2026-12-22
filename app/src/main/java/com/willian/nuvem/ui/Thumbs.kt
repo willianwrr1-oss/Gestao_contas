@@ -30,11 +30,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.willian.nuvem.data.Account
 import com.willian.nuvem.data.CloudFile
 import com.willian.nuvem.data.FileKind
@@ -65,8 +67,17 @@ fun Thumb(account: Account, f: CloudFile, iconSize: Dp, px: Int, modifier: Modif
     ) {
         Icon(kindIcon(kind), null, tint = kindColor(kind), modifier = Modifier.size(iconSize))
         if (model != null) {
+            val context = LocalContext.current
+            val request = remember(model, f.id, f.modified, px) {
+                val b = ImageRequest.Builder(context).data(model)
+                if (model is String) {
+                    val key = "thumb:${account.id}:${f.id}:${f.modified}:$px"
+                    b.memoryCacheKey(key).diskCacheKey(key)
+                }
+                b.build()
+            }
             AsyncImage(
-                model = model,
+                model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

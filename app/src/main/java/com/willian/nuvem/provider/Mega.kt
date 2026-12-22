@@ -327,8 +327,10 @@ class MegaProvider(
 
     // ---- árvore de nós -------------------------------------------------------------------------
 
-    private suspend fun ensure(force: Boolean = false) = mutex.withLock {
-        if (force || nodes.isEmpty() || System.currentTimeMillis() - lastRefresh > 60_000) refreshLocked()
+    private suspend fun ensure(force: Boolean = false) = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            if (force || nodes.isEmpty() || System.currentTimeMillis() - lastRefresh > 60_000) refreshLocked()
+        }
     }
 
     private suspend fun refreshLocked() {
@@ -393,14 +395,18 @@ class MegaProvider(
     override suspend fun list(folderId: String?): List<CloudFile> {
         ensure()
         val parent = folderId ?: rootH
-        return nodes.values.filter { it.p == parent && it.t in 0..1 }.map { toFile(it) }
+        return withContext(Dispatchers.Default) {
+            nodes.values.filter { it.p == parent && it.t in 0..1 }.map { toFile(it) }
+        }
     }
 
     override suspend fun search(query: String): List<CloudFile> {
         ensure()
         val q = query.lowercase()
-        return nodes.values.filter { it.t in 0..1 && it.name.lowercase().contains(q) && !inRubbish(it) }
-            .take(300).map { toFile(it) }
+        return withContext(Dispatchers.Default) {
+            nodes.values.filter { it.t in 0..1 && it.name.lowercase().contains(q) && !inRubbish(it) }
+                .take(300).map { toFile(it) }
+        }
     }
 
     override suspend fun quota(): Quota? {
