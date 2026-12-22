@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,11 +26,52 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Compilar o APK
-        run: gradle assembleRelease --no-daemon --stacktrace
+      - name: Definir versão
+        id: ver
+        run: |
+          VC=$(( $(date +%s) / 60 ))
+          VN=$(grep -m1 -E '^##[[:space:]]+v?[0-9]' VERSOES.md | sed -E 's/^##[[:space:]]+v?([0-9]+(\.[0-9]+)*).*/\1/')
+          [ -n "$VN" ] || VN="1.0.0"
+          # Notas = linhas entre o primeiro título e o próximo
+          awk '/^##[[:space:]]/{n++; next} n==1' VERSOES.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > notas.txt
+          { cat notas.txt; echo; echo "versionCode: $VC"; } > corpo.md
+          echo "VERSION_CODE=$VC" >> "$GITHUB_ENV"
+          echo "vc=$VC" >> "$GITHUB_OUTPUT"
+          echo "vn=$VN" >> "$GITHUB_OUTPUT"
+
+      - name: Compilar o APK (até 4 tentativas)
+        run: |
+          for i in 1 2 3 4; do
+            if gradle assembleRelease --no-daemon --stacktrace; then exit 0; fi
+            echo "Falhou na tentativa $i; aguardando antes de tentar de novo..."
+            sleep $(( i * 45 ))
+          done
+          exit 1
+
+      - name: Preparar o APK e mostrar a assinatura
+        run: |
+          cp app/build/outputs/apk/release/*.apk Nuvem.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          {
+            echo "### Nuvem ${{ steps.ver.outputs.vn }} (versionCode ${{ steps.ver.outputs.vc }})"
+            echo
+            echo 'Assinatura (SHA-256 do certificado). Deve ser sempre a mesma:'
+            echo '```'
+            "$APKSIGNER" verify --print-certs Nuvem.apk | grep -i "SHA-256"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Guardar o APK
         uses: actions/upload-artifact@v4
         with:
           name: Nuvem-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: Nuvem.apk
+
+      - name: Publicar a Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.vn }}-${{ steps.ver.outputs.vc }}
+          name: Nuvem ${{ steps.ver.outputs.vn }}
+          body_path: corpo.md
+          files: Nuvem.apk
+          make_latest: true
