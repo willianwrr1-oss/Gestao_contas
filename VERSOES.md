@@ -4,6 +4,11 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.12.0
+- Alta resolução adaptativa: foto nítida entra com até 2048 pontos (antes era reduzida para 1024); foto impressa com pontilhado continua no tratamento anterior.
+- Fotos pequenas continuam sendo ampliadas em 4x; o resultado tem no máximo 4096 pontos.
+- Antes e depois com zoom, para comparar antes de salvar.
+
 ## 1.11.0
 - Favoritos: botão na tela inicial, com blocos Fotos, Vídeos, Músicas, Documentos e Outros.
 - Estrela nos visualizadores e "Adicionar aos favoritos" no menu dos arquivos.

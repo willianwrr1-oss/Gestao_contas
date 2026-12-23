@@ -94,6 +94,7 @@ import com.willian.nuvem.data.FileTypes
 import com.willian.nuvem.data.Geometry
 import com.willian.nuvem.data.PhotoEngine
 import com.willian.nuvem.data.PhotoIO
+import com.willian.nuvem.data.PhotoQualityDetector
 import com.willian.nuvem.data.Provider
 import com.willian.nuvem.data.ViewerCache
 import kotlinx.coroutines.CancellationException
@@ -170,6 +171,9 @@ private fun colorize(preview: Bitmap): Bitmap {
     return Bitmap.createBitmap(PhotoEngine.paint(px, w, h, ab), w, h, Bitmap.Config.ARGB_8888)
 }
 
+/** Resultado da alta resolução, aguardando o usuário comparar e salvar. */
+private class Upscaled(val before: Bitmap, val after: Bitmap)
+
 private class Loaded(val file: File, val preview: Bitmap, val thumb: Bitmap, val fix: PhotoEngine.Fix)
 
 /** Editor de fotos. Nunca altera o original: salva sempre uma cópia. */
@@ -204,6 +208,7 @@ fun EditorScreen(
     var askUpscale by remember { mutableStateOf(false) }
     var askSrModel by remember { mutableStateOf(false) }
     var upscaling by remember { mutableStateOf<Int?>(null) }
+    var result by remember { mutableStateOf<Upscaled?>(null) }
     // Qual controle a régua da aba Filtros está ajustando: 0 = filtro, 1 = restaurar, 2 = colorir.
     var focus by remember { mutableIntStateOf(0) }
 
@@ -351,33 +356,26 @@ fun EditorScreen(
         }
     }
 
-    fun upscale(toFolder: Boolean) {
+    fun upscale() {
         val d = data ?: return
         askUpscale = false
         saving = true
         upscaling = 0
         scope.launch {
             try {
-                val name = PhotoIO.editedName(file.name).replace("-editada.", "-alta.")
-                val out = withContext(Dispatchers.Default) {
-                    val base = render(PhotoIO.load(d.file, 2048), edit, d.fix, colors)
-                    val big = UpscaleModel.upscale(SrStore.file.absolutePath, base) { p ->
+                result = withContext(Dispatchers.Default) {
+                    val source = PhotoIO.load(d.file, UpscaleModel.CLEAN_INPUT_SIDE)
+                    // O pontilhado é procurado na foto original, antes das edições.
+                    val kind = PhotoQualityDetector.analyze(PhotoIO.pixels(source), source.width, source.height)
+                    val side = if (kind == PhotoQualityDetector.Profile.PRINTED_OR_DITHERED)
+                        UpscaleModel.PRINT_INPUT_SIDE else UpscaleModel.CLEAN_INPUT_SIDE
+                    val base = render(source, edit, d.fix, colors)
+                    val big = UpscaleModel.upscale(SrStore.file.absolutePath, base, side) { p ->
                         ensureActive()
                         upscaling = (p * 100).toInt()
                     }
-                    PhotoIO.encode(big, d.file, file.name)
+                    Upscaled(base, big)
                 }
-                try {
-                    withContext(Dispatchers.IO) {
-                        if (toFolder) out.inputStream().use {
-                            Nuvem.provider(account).upload(folderId, name, out.length(), FileTypes.mime(name), it) { }
-                        } else PhotoIO.saveToPhone(out, name)
-                    }
-                } finally {
-                    out.delete()
-                }
-                onMessage(if (toFolder) "Cópia salva na mesma pasta: $name" else "Cópia salva em Download/Nuvem: $name")
-                onSaved()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -388,6 +386,50 @@ fun EditorScreen(
             upscaling = null
             saving = false
         }
+    }
+
+    fun saveUpscaled(toFolder: Boolean) {
+        val d = data ?: return
+        val big = result?.after ?: return
+        saving = true
+        scope.launch {
+            try {
+                val name = PhotoIO.editedName(file.name).replace("-editada.", "-alta.")
+                val out = withContext(Dispatchers.Default) { PhotoIO.encode(big, d.file, file.name) }
+                try {
+                    withContext(Dispatchers.IO) {
+                        if (toFolder) out.inputStream().use {
+                            Nuvem.provider(account).upload(folderId, name, out.length(), FileTypes.mime(name), it) { }
+                        } else PhotoIO.saveToPhone(out, name)
+                    }
+                } finally {
+                    out.delete()
+                }
+                onMessage(if (toFolder) "Cópia salva na mesma pasta: $name" else "Cópia salva em Download/Nuvem: $name")
+                result = null
+                onSaved()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage("Falha ao salvar: ${e.message}")
+            } catch (e: OutOfMemoryError) {
+                onMessage("Falta memória para salvar esta foto. Feche outros apps e tente de novo.")
+            }
+            saving = false
+        }
+    }
+
+    // A comparação ocupa a tela inteira no lugar do editor, para os toques não passarem para trás.
+    result?.let { r ->
+        CompareScreen(
+            before = r.before, after = r.after, busy = saving,
+            folderLabel = if (!canSaveInFolder) null
+                else if (account.provider == Provider.LOCAL) "Na mesma pasta" else "Na nuvem",
+            onSaveFolder = { saveUpscaled(true) },
+            onSavePhone = { saveUpscaled(false) },
+            onDiscard = { if (!saving) result = null }
+        )
+        return
     }
 
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
@@ -585,15 +627,11 @@ fun EditorScreen(
     if (askUpscale) {
         AlertDialog(
             onDismissRequest = { askUpscale = false },
-            title = { Text("Salvar em alta resolução") },
-            text = { Text("Indicada para fotos antigas, escaneadas ou pequenas; em foto nova pode perder detalhes. " +
-                "Pode levar alguns minutos. É salva uma cópia com as edições atuais, com até 4096 pontos no lado maior.") },
-            confirmButton = {
-                if (canSaveInFolder) TextButton(onClick = { upscale(true) }) {
-                    Text(if (account.provider == Provider.LOCAL) "Na mesma pasta" else "Na mesma pasta da nuvem")
-                }
-            },
-            dismissButton = { TextButton(onClick = { upscale(false) }) { Text("No celular (Download)") } }
+            title = { Text("Alta resolução") },
+            text = { Text("Pode levar alguns minutos. Depois você compara o antes e o depois e decide se salva. " +
+                "O resultado tem até 4096 pontos no lado maior.") },
+            confirmButton = { TextButton(onClick = { upscale() }) { Text("Gerar") } },
+            dismissButton = { TextButton(onClick = { askUpscale = false }) { Text("Agora não") } }
         )
     }
     if (askDiscard) {
