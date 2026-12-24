@@ -310,6 +310,7 @@ class MegaProvider(
     private val master = session.master
     private val mutex = Mutex()
     @Volatile private var nodes: Map<String, MegaNode> = emptyMap()
+    private var shareKeys: Map<String, ByteArray> = emptyMap()
     private var rootH = ""
     private var rubbishH = ""
     private var lastRefresh = 0L
@@ -336,6 +337,15 @@ class MegaProvider(
     private suspend fun refreshLocked() {
         val r = api.call(JSONObject().put("a", "f").put("c", 1).put("r", 1)) as JSONObject
         val arr = r.optJSONArray("f") ?: JSONArray()
+        // Chaves das pastas que esta conta compartilha (itens criados por convidados só abrem com elas).
+        val shares = HashMap<String, ByteArray>()
+        r.optJSONArray("ok")?.let { ok ->
+            for (i in 0 until ok.length()) runCatching {
+                val s = ok.getJSONObject(i)
+                shares[s.getString("h")] = MegaCrypto.ecb(master, MegaCrypto.b64d(s.getString("k")), false)
+            }
+        }
+        shareKeys = shares
         val map = HashMap<String, MegaNode>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
@@ -347,21 +357,37 @@ class MegaProvider(
                 map[h] = MegaNode(h, "", t, "", 0, 0, ByteArray(16), null, null)
                 continue
             }
-            runCatching { decryptNode(o) }.getOrNull()?.let { map[h] = it }
+            map[h] = decryptNode(o) ?: unreadable(o)
         }
         nodes = map
         lastRefresh = System.currentTimeMillis()
     }
 
+    /**
+     * Lê um item da conta. O campo "k" pode trazer uma ou várias chaves separadas por "/", cada uma como
+     * "dono:chave" ou só "chave". Testa todas e fica com a que abre o nome: exigir que o dono fosse
+     * exatamente o usuário da sessão fazia pastas válidas sumirem da lista.
+     */
     private fun decryptNode(o: JSONObject): MegaNode? {
-        val keyField = o.optString("k")
-        if (keyField.isEmpty()) return null
-        val seg = keyField.split('/').firstOrNull { it.substringBefore(':') == session.userHandle } ?: return null
-        val full = MegaCrypto.ecb(master, MegaCrypto.b64d(seg.substringAfter(':')), false)
         val t = o.optInt("t")
+        for (part in o.optString("k").split('/')) {
+            if (part.isEmpty()) continue
+            val owner = part.substringBefore(':', "")
+            val wrapped = runCatching { MegaCrypto.b64d(part.substringAfterLast(':')) }.getOrNull() ?: continue
+            // Chaves simétricas têm 16 (pasta) ou 32 bytes (arquivo); as maiores são RSA, de outros usuários.
+            if (wrapped.size != 16 && wrapped.size != 32) continue
+            for (wrapper in listOfNotNull(shareKeys[owner], master)) {
+                runCatching { readNode(o, t, MegaCrypto.ecb(wrapper, wrapped, false)) }.getOrNull()?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun readNode(o: JSONObject, t: Int, full: ByteArray): MegaNode? {
         val aes: ByteArray
         var nonce: ByteArray? = null
-        if (t == 0 && full.size >= 32) {
+        if (t == 0) {
+            if (full.size < 32) return null
             aes = MegaCrypto.xor(full.copyOfRange(0, 16), full.copyOfRange(16, 32))
             nonce = full.copyOfRange(16, 24)
         } else {
@@ -369,10 +395,20 @@ class MegaProvider(
         }
         val raw = String(MegaCrypto.cbc(aes, MegaCrypto.b64d(o.getString("a")), false), Charsets.UTF_8)
         if (!raw.startsWith("MEGA{")) return null
-        val attr = JSONObject(raw.substring(4).trimEnd('\u0000'))
+        val attr = JSONObject(raw.substring(4).substringBefore('\u0000'))
         return MegaNode(
             o.getString("h"), o.optString("p"), t, attr.optString("n"),
             o.optLong("s", -1), o.optLong("ts") * 1000, aes, nonce, attr.optString("rr").ifEmpty { null }
+        )
+    }
+
+    /** Item que existe na conta mas cujo nome não abriu: aparece identificado, em vez de sumir sem aviso. */
+    private fun unreadable(o: JSONObject): MegaNode {
+        val t = o.optInt("t")
+        val h = o.getString("h")
+        return MegaNode(
+            h, o.optString("p"), t, (if (t == 1) "Pasta" else "Arquivo") + " sem leitura ($h)",
+            o.optLong("s", -1), o.optLong("ts") * 1000, ByteArray(16), null, null
         )
     }
 
@@ -527,8 +563,11 @@ class MegaProvider(
         val made = (answer as? JSONObject)?.optJSONArray("f")?.optJSONObject(0)
             ?: throw IOException("A Mega não confirmou a criação da pasta (resposta: ${answer.toString().take(80)}).")
         mutex.withLock {
-            val created = runCatching { decryptNode(made) }.getOrNull()
-                ?: throw IOException("A pasta foi criada na Mega, mas o app não conseguiu ler a resposta.")
+            // Nome e chave acabaram de ser gerados aqui; da resposta só é preciso o identificador.
+            val created = MegaNode(
+                made.getString("h"), parent, 1, name, -1,
+                made.optLong("ts", System.currentTimeMillis() / 1000) * 1000, key, null, null
+            )
             nodes = nodes + (created.h to created)
         }
     }

@@ -4,6 +4,10 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.14.2
+- Mega: corrigida a leitura das pastas. Pastas que existiam na conta (inclusive as criadas pelo app) podiam não aparecer na lista.
+- Mega: item cujo nome não puder ser lido aparece como "sem leitura", em vez de sumir.
+
 ## 1.14.1
 - Mega: criar pasta mostra o andamento, confirma quando a pasta é criada e informa o erro quando falha; a pasta nova aparece sem recarregar a conta inteira.
 
