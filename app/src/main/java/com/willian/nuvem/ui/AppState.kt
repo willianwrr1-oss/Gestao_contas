@@ -271,11 +271,20 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
 
     fun mkdir(name: String) {
         scope.launch {
+            // Guarda a pasta onde o pedido foi feito e mostra a barra de andamento enquanto a nuvem responde.
+            val parent = currentId
+            val busy = Transfer("Criando pasta “${name.trim()}”…", null)
+            if (transfer == null) transfer = busy
             try {
-                provider.createFolder(currentId, name.trim())
+                provider.createFolder(parent, name.trim())
+                onMessage("Pasta criada: ${name.trim()}")
                 load()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage("Não foi possível criar a pasta: ${e.message}")
+            } finally {
+                if (transfer === busy) transfer = null
             }
         }
     }

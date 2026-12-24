@@ -4,6 +4,9 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.14.1
+- Mega: criar pasta mostra o andamento, confirma quando a pasta é criada e informa o erro quando falha; a pasta nova aparece sem recarregar a conta inteira.
+
 ## 1.14.0
 - Rostos: restauração de rostos com IA (GFPGAN), no próprio celular, com antes e depois e controle de intensidade. O modelo (cerca de 340 MB) é baixado uma única vez.
 

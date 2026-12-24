@@ -520,8 +520,17 @@ class MegaProvider(
         val node = JSONObject().put("h", "xxxxxxxx").put("t", 1)
             .put("a", MegaCrypto.encAttr(key, name))
             .put("k", MegaCrypto.b64e(MegaCrypto.ecb(master, key, true)))
-        api.call(JSONObject().put("a", "p").put("t", parentId ?: rootH).put("n", JSONArray().put(node)))
-        ensure(true)
+        val parent = parentId ?: rootH
+        if (parent.isEmpty()) throw IOException("Mega: a pasta principal da conta não foi carregada. Atualize e tente de novo.")
+        val answer = api.call(JSONObject().put("a", "p").put("t", parent).put("n", JSONArray().put(node)))
+        // A Mega devolve a pasta criada; ela entra direto na lista, sem baixar a conta inteira de novo.
+        val made = (answer as? JSONObject)?.optJSONArray("f")?.optJSONObject(0)
+            ?: throw IOException("A Mega não confirmou a criação da pasta (resposta: ${answer.toString().take(80)}).")
+        mutex.withLock {
+            val created = runCatching { decryptNode(made) }.getOrNull()
+                ?: throw IOException("A pasta foi criada na Mega, mas o app não conseguiu ler a resposta.")
+            nodes = nodes + (created.h to created)
+        }
     }
 
     override suspend fun trash(file: CloudFile) {
