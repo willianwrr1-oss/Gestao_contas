@@ -187,7 +187,7 @@ fun BrowserScreen(
                         IconButton(onClick = { ctl.clearSearch() }) { Icon(Icons.Filled.Close, "Limpar") }
                     }
                     IconButton(onClick = { viewSheet = true }) { Icon(viewIcon(ctl.viewMode), "Exibição") }
-                    IconButton(onClick = { ctl.load(); ctl.loadQuota() }) { Icon(Icons.Filled.Refresh, "Atualizar") }
+                    IconButton(onClick = { ctl.refresh() }) { Icon(Icons.Filled.Refresh, "Atualizar") }
                     IconButton(onClick = onTrash) { Icon(Icons.Filled.Delete, "Lixeira") }
                 }
             )

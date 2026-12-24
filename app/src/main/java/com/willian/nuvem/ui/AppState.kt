@@ -184,6 +184,23 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
         }
     }
 
+    /** Botão Atualizar: força a leitura na nuvem, em vez de aproveitar a última lista lida. */
+    fun refresh() {
+        scope.launch {
+            loading = true
+            val note = try {
+                provider.refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Não foi possível atualizar: ${e.message}"
+            }
+            load()
+            loadQuota()
+            note?.let { onMessage(it) }
+        }
+    }
+
     /** Roda à parte: a rolagem só acontece depois que a lista aparece e não pode segurar a atualização. */
     private fun restoreScroll() {
         val p = pendingRestore ?: return

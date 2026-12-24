@@ -264,6 +264,41 @@ class MegaApi(private val http: OkHttpClient, var sid: String? = null) {
         result!!
     }
 
+    /**
+     * Mudanças feitas na conta depois do ponto `sn`. A resposta traz "a" (mudanças) e o próximo "sn",
+     * ou "w" quando não há mais nada a receber.
+     */
+    suspend fun changes(sn: String): JSONObject = withContext(Dispatchers.IO) {
+        val client = http.newBuilder().callTimeout(25, java.util.concurrent.TimeUnit.SECONDS).build()
+        val url = "https://g.api.mega.co.nz/sc?sn=$sn&ssl=1" + (sid?.let { "&sid=$it" } ?: "")
+        var hashcash: String? = null
+        var attempt = 0
+        while (true) {
+            val rb = Request.Builder().url(url)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) Nuvem/1.0")
+                .post("".toRequestBody("text/plain;charset=UTF-8".toMediaType()))
+            hashcash?.let { rb.header("X-Hashcash", it) }
+            var code = 0
+            var challenge: String? = null
+            val text = client.newCall(rb.build()).execute().use {
+                code = it.code
+                challenge = it.header("X-Hashcash")
+                it.body?.string().orEmpty().trim()
+            }
+            if (text.startsWith("{")) return@withContext JSONObject(text)
+            if (attempt++ >= 4) throw IOException("sem resposta (HTTP $code)")
+            val error = text.trim('[', ']').toIntOrNull()
+            when {
+                code == 402 && challenge != null -> hashcash = MegaHashcash.solve(challenge!!)
+                error == -3 || error == -4 || error == -18 -> delay(500L shl attempt)
+                error != null && error < 0 -> throw MegaException(error)
+                else -> throw IOException("resposta inesperada (HTTP $code)")
+            }
+        }
+        @Suppress("UNREACHABLE_CODE")
+        throw IllegalStateException()
+    }
+
     suspend fun login(email: String, password: String, mfa: String?): MegaSession {
         val mail = email.trim().lowercase()
         val pre = call(JSONObject().put("a", "us0").put("user", mail)) as JSONObject
@@ -311,6 +346,9 @@ class MegaProvider(
     private val mutex = Mutex()
     @Volatile private var nodes: Map<String, MegaNode> = emptyMap()
     private var shareKeys: Map<String, ByteArray> = emptyMap()
+    private var syncNote = ""
+    private val created = HashMap<String, MegaNode>()
+    private val gone = HashSet<String>()
     private var rootH = ""
     private var rubbishH = ""
     private var lastRefresh = 0L
@@ -359,9 +397,82 @@ class MegaProvider(
             }
             map[h] = decryptNode(o) ?: unreadable(o)
         }
+        val applied = runCatching { catchUp(r.optString("sn"), map) }
+        applied.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+        syncNote = applied.fold({ "$it mudanças recentes" }, { "mudanças recentes não lidas: ${it.message}" })
+        // Pasta criada por aqui que o servidor ainda não incluiu na lista continua visível.
+        created.values.forEach { if (it.h !in map && it.h !in gone) map[it.h] = it }
         nodes = map
         lastRefresh = System.currentTimeMillis()
     }
+
+    /**
+     * A lista do comando "f" pode vir de uma cópia antiga guardada pelo servidor. Aqui são aplicadas, em ordem,
+     * as mudanças feitas depois dela: itens novos ou movidos ("t"), renomeados ("u") e apagados ("d").
+     */
+    private suspend fun catchUp(start: String, map: HashMap<String, MegaNode>): Int {
+        var sn = start
+        if (sn.isEmpty()) return 0
+        var count = 0
+        val deleted = LinkedHashSet<String>()
+        for (page in 0 until 1000) {
+            val r = api.changes(sn)
+            val packets = r.optJSONArray("a")
+            for (i in 0 until (packets?.length() ?: 0)) {
+                val p = packets!!.optJSONObject(i) ?: continue
+                when (p.optString("a")) {
+                    "t" -> {
+                        val f = p.optJSONObject("t")?.optJSONArray("f") ?: continue
+                        for (j in 0 until f.length()) {
+                            val o = f.optJSONObject(j) ?: continue
+                            if (o.optInt("t") > 1) continue
+                            val h = o.getString("h")
+                            // Mover chega como "d" seguido de "t" com o mesmo item.
+                            deleted.remove(h)
+                            gone.remove(h)
+                            map[h] = decryptNode(o) ?: unreadable(o)
+                            count++
+                        }
+                    }
+                    "u" -> {
+                        val old = map[p.optString("n")] ?: continue
+                        val attr = readAttr(old.aesKey, p.optString("at")) ?: continue
+                        map[old.h] = MegaNode(
+                            old.h, old.p, old.t, attr.optString("n"), old.size, old.ts,
+                            old.aesKey, old.nonce, attr.optString("rr").ifEmpty { null }
+                        )
+                        count++
+                    }
+                    "d" -> { deleted.add(p.optString("n")); count++ }
+                }
+            }
+            val next = r.optString("sn")
+            if (r.has("w") || next.isEmpty() || next == sn) break
+            sn = next
+        }
+        // Apaga o item e tudo o que estava dentro dele.
+        var level: Set<String> = deleted
+        while (level.isNotEmpty()) {
+            level.forEach { map.remove(it) }
+            gone.addAll(level)
+            val parents = level
+            level = map.values.filter { it.p in parents }.map { it.h }.toSet()
+        }
+        return count
+    }
+
+    override suspend fun refresh(): String {
+        ensure(true)
+        val all = nodes.values.filter { it.t in 0..1 }
+        val root = all.filter { it.p == rootH }
+        return "${session.email}: ${root.count { it.t == 1 }} pastas e ${root.count { it.t == 0 }} arquivos no início, " +
+            "${all.size} itens na conta, $syncNote."
+    }
+
+    private fun readAttr(aes: ByteArray, a: String): JSONObject? = runCatching {
+        val raw = String(MegaCrypto.cbc(aes, MegaCrypto.b64d(a), false), Charsets.UTF_8)
+        if (raw.startsWith("MEGA{")) JSONObject(raw.substring(4).substringBefore('\u0000')) else null
+    }.getOrNull()
 
     /**
      * Lê um item da conta. O campo "k" pode trazer uma ou várias chaves separadas por "/", cada uma como
@@ -393,9 +504,7 @@ class MegaProvider(
         } else {
             aes = full.copyOf(16)
         }
-        val raw = String(MegaCrypto.cbc(aes, MegaCrypto.b64d(o.getString("a")), false), Charsets.UTF_8)
-        if (!raw.startsWith("MEGA{")) return null
-        val attr = JSONObject(raw.substring(4).substringBefore('\u0000'))
+        val attr = readAttr(aes, o.optString("a")) ?: return null
         return MegaNode(
             o.getString("h"), o.optString("p"), t, attr.optString("n"),
             o.optLong("s", -1), o.optLong("ts") * 1000, aes, nonce, attr.optString("rr").ifEmpty { null }
@@ -564,17 +673,19 @@ class MegaProvider(
             ?: throw IOException("A Mega não confirmou a criação da pasta (resposta: ${answer.toString().take(80)}).")
         mutex.withLock {
             // Nome e chave acabaram de ser gerados aqui; da resposta só é preciso o identificador.
-            val created = MegaNode(
+            val folder = MegaNode(
                 made.getString("h"), parent, 1, name, -1,
                 made.optLong("ts", System.currentTimeMillis() / 1000) * 1000, key, null, null
             )
-            nodes = nodes + (created.h to created)
+            created[folder.h] = folder
+            nodes = nodes + (folder.h to folder)
         }
     }
 
     override suspend fun trash(file: CloudFile) {
         ensure()
         api.call(JSONObject().put("a", "m").put("n", file.id).put("t", rubbishH))
+        created.remove(file.id)
         ensure(true)
     }
 
@@ -592,6 +703,7 @@ class MegaProvider(
 
     override suspend fun deleteForever(file: CloudFile) {
         api.call(JSONObject().put("a", "d").put("n", file.id))
+        created.remove(file.id)
         ensure(true)
     }
 

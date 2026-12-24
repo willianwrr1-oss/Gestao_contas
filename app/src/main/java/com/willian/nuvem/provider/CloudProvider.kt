@@ -38,6 +38,9 @@ interface CloudProvider {
     suspend fun restore(file: CloudFile)
     suspend fun deleteForever(file: CloudFile)
     suspend fun emptyTrash()
+
+    /** Botão Atualizar: descarta o que estiver guardado em memória. Pode devolver um resumo para mostrar na tela. */
+    suspend fun refresh(): String? = null
 }
 
 object Net {
