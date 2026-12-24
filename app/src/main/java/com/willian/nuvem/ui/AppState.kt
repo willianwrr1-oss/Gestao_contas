@@ -19,7 +19,9 @@ import com.willian.nuvem.data.CloudFile
 import com.willian.nuvem.data.Downloader
 import com.willian.nuvem.data.FileKind
 import com.willian.nuvem.data.FileTypes
+import com.willian.nuvem.data.History
 import com.willian.nuvem.data.Provider
+import com.willian.nuvem.data.SendStatus
 import com.willian.nuvem.data.Quota
 import com.willian.nuvem.data.Recents
 import com.willian.nuvem.data.FavCategory
@@ -47,6 +49,7 @@ sealed interface Screen {
     data object Recent : Screen
     data class Favorites(val category: FavCategory? = null) : Screen
     data object Backup : Screen
+    data object History : Screen
     data class Editor(val account: Account, val file: CloudFile) : Screen
 }
 
@@ -306,46 +309,88 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
         }
     }
 
-    fun upload(uris: List<Uri>) {
-        scope.launch {
-            val cr = Nuvem.app.contentResolver
-            for ((i, uri) in uris.withIndex()) {
-                var name = "arquivo"
-                var size = -1L
-                cr.query(uri, null, null, null, null)?.use { c ->
-                    if (c.moveToFirst()) {
-                        val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        val si = c.getColumnIndex(OpenableColumns.SIZE)
-                        if (ni >= 0) name = c.getString(ni) ?: name
-                        if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
-                    }
-                }
-                val label = "Enviando ${i + 1}/${uris.size}: $name"
-                transfer = Transfer(label, 0f)
-                var tmp: File? = null
-                try {
-                    var input = cr.openInputStream(uri) ?: throw IOException("Não foi possível abrir o arquivo.")
-                    if (size < 0) {
-                        tmp = File.createTempFile("envio", null, Nuvem.app.cacheDir)
-                        tmp.outputStream().use { o -> input.use { it.copyTo(o) } }
-                        size = tmp.length()
-                        input = tmp.inputStream()
-                    }
-                    val total = size
-                    input.use {
-                        provider.upload(currentId, name, total, FileTypes.mime(name), it) { sent ->
-                            transfer = Transfer(label, if (total > 0) sent.toFloat() / total else null)
-                        }
-                    }
-                } catch (e: Exception) {
-                    onMessage("Falha ao enviar $name: ${e.message}")
-                } finally {
-                    tmp?.delete()
-                }
+    /** Nome e tamanho informados pelo celular; se ele não souber, o tamanho fica -1. */
+    private fun describe(uri: Uri): Pair<String, Long> = runCatching {
+        var name = "arquivo"
+        var size = -1L
+        Nuvem.app.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val si = c.getColumnIndex(OpenableColumns.SIZE)
+                if (ni >= 0) name = c.getString(ni) ?: name
+                if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
             }
-            transfer = null
+        }
+        name to size
+    }.getOrDefault((uri.lastPathSegment ?: "arquivo") to -1L)
+
+    /** Envia a fila toda: arquivo com erro vai para o Histórico e não impede os próximos. */
+    fun upload(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        // O destino é fixado agora: navegar por outras pastas durante o envio não muda para onde os arquivos vão.
+        val parent = currentId
+        val folder = stack.lastOrNull()?.name ?: "Início"
+        val where = if (account.provider == Provider.LOCAL) account.provider.label
+            else "${account.provider.label} (${account.email})"
+        scope.launch {
+            val total = uris.size
+            transfer = Transfer("Preparando o envio…", null)
+            try {
+                val info = withContext(Dispatchers.IO) { uris.map { describe(it) } }
+                val ids = History.enqueue(info, where, folder)
+                val failures = History.sendEach(ids, uris) { i, uri, failed ->
+                    val name = info[i].first
+                    val label = "Enviando ${i + 1}/$total" + (if (failed > 0) " ($failed com erro)" else "") + ": $name"
+                    transfer = Transfer(label, 0f)
+                    sendOne(uri, name, info[i].second, parent, ids[i]) { transfer = Transfer(label, it) }
+                }
+                onMessage(
+                    when {
+                        failures == 0 && total == 1 -> "Arquivo enviado."
+                        failures == 0 -> "$total arquivos enviados."
+                        else -> "${total - failures} de $total enviados. $failures com erro: veja o motivo no Histórico."
+                    }
+                )
+            } finally {
+                transfer = null
+            }
             load()
             loadQuota()
+        }
+    }
+
+    private suspend fun sendOne(
+        uri: Uri, name: String, knownSize: Long, parent: String?, id: Long, onProgress: (Float?) -> Unit
+    ) {
+        val cr = Nuvem.app.contentResolver
+        var tmp: File? = null
+        try {
+            val size: Long
+            val source = withContext(Dispatchers.IO) {
+                cr.openInputStream(uri) ?: throw IOException("Não foi possível abrir o arquivo.")
+            }
+            val input = if (knownSize >= 0) {
+                size = knownSize
+                source
+            } else {
+                // Sem tamanho conhecido, copia antes para medir.
+                val copy = withContext(Dispatchers.IO) {
+                    File.createTempFile("envio", null, Nuvem.app.cacheDir).also { f ->
+                        tmp = f
+                        source.use { s -> f.outputStream().use { o -> s.copyTo(o) } }
+                    }
+                }
+                size = copy.length()
+                History.set(id, SendStatus.SENDING, size = size)
+                copy.inputStream()
+            }
+            input.use {
+                provider.upload(parent, name, size, FileTypes.mime(name), it) { sent ->
+                    onProgress(if (size > 0) sent.toFloat() / size else null)
+                }
+            }
+        } finally {
+            tmp?.delete()
         }
     }
 
@@ -365,6 +410,8 @@ class BrowserController(val account: Account, private val scope: CoroutineScope)
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
+    init { History.load() }
+
     val nav = mutableStateListOf<Screen>(Screen.Home)
     var message by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)

@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
@@ -40,6 +41,8 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -85,6 +88,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.willian.nuvem.Nuvem
 import com.willian.nuvem.data.Account
+import com.willian.nuvem.data.History as UploadLog
 import com.willian.nuvem.data.LOCAL_ACCOUNT
 import com.willian.nuvem.data.Provider
 import com.willian.nuvem.data.Quota
@@ -170,6 +174,11 @@ private fun Panel(vm: AppViewModel, onAdd: (Provider) -> Unit) {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { vm.push(Screen.History) }) {
+                        BadgedBox(badge = { if (UploadLog.unseen > 0) Badge { Text("${UploadLog.unseen}") } }) {
+                            Icon(Icons.Filled.CloudUpload, "Histórico de envios")
+                        }
+                    }
                     IconButton(onClick = { vm.push(Screen.Update) }) { UpdateIconBadge() }
                     IconButton(onClick = { showSettings = true }) { Icon(Icons.Filled.SettingsIcon, "Ajustes") }
                 }

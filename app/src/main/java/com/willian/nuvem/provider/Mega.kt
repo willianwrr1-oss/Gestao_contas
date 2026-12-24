@@ -656,7 +656,14 @@ class MegaProvider(
             .put("a", MegaCrypto.encAttr(key, name))
             .put("k", MegaCrypto.b64e(MegaCrypto.ecb(master, nodeKey, true)))
         api.call(JSONObject().put("a", "p").put("t", parent).put("n", JSONArray().put(node)))
-        ensure(true)
+        // O arquivo já está na Mega: falhar ao reler a lista não pode ser contado como erro de envio.
+        try {
+            ensure(true)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            lastRefresh = 0L
+        }
     }
 
     override suspend fun createFolder(parentId: String?, name: String) {

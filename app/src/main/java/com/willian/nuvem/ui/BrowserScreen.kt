@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
@@ -106,6 +107,7 @@ fun BrowserScreen(
     onExit: () -> Unit,
     onOpen: (CloudFile) -> Unit,
     onTrash: () -> Unit,
+    onHistory: () -> Unit,
     onReLogin: (() -> Unit)? = null
 ) {
     LaunchedEffect(ctl) {
@@ -205,6 +207,11 @@ fun BrowserScreen(
                         text = { Text("Nova pasta") },
                         leadingIcon = { Icon(Icons.Filled.CreateNewFolder, null) },
                         onClick = { addMenu = false; newFolder = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Histórico de envios") },
+                        leadingIcon = { Icon(Icons.Filled.History, null) },
+                        onClick = { addMenu = false; onHistory() }
                     )
                 }
             }

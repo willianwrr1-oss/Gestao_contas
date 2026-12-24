@@ -51,12 +51,14 @@ fun AppRoot(
                 onExit = { vm.pop() },
                 onOpen = { vm.push(Screen.Viewer(s.account, it)) },
                 onTrash = { vm.push(Screen.Trash(s.account)) },
+                onHistory = { vm.push(Screen.History) },
                 onReLogin = if (s.account.provider == Provider.GOOGLE || s.account.provider == Provider.ONEDRIVE) {
                     { onAdd(s.account.provider) }
                 } else null
             )
             is Screen.Update -> UpdateScreen(onBack = { vm.pop() })
             is Screen.Backup -> BackupScreen(vm, onBack = { vm.pop() }, onExport = onExport, onPickFile = onPickBackup)
+            is Screen.History -> HistoryScreen(onBack = { vm.pop() })
             is Screen.Recent -> RecentScreen(onBack = { vm.pop() }, onOpen = { a, f -> vm.push(Screen.Viewer(a, f)) })
             is Screen.Favorites -> FavoritesScreen(
                 category = s.category,

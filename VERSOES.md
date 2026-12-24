@@ -4,6 +4,12 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.15.0
+- Histórico de envios (ícone de nuvem no alto da tela inicial e menu + das pastas): mostra cada arquivo, o destino, se foi enviado e o motivo quando deu erro.
+- Um arquivo com erro não interrompe os demais. No fim aparece quantos foram enviados e quantos falharam.
+- Se o app for fechado no meio, os arquivos que faltaram ficam marcados como interrompidos.
+- Corrigido: mudar de pasta durante um envio fazia os próximos arquivos irem para a pasta errada.
+
 ## 1.14.3
 - Mega: depois de ler a conta, o app busca também as mudanças recentes (pastas criadas, movidas, renomeadas ou apagadas em outro lugar), que antes não eram consideradas.
 - Mega: o botão Atualizar relê a conta na hora e mostra um resumo do que encontrou.
