@@ -7,7 +7,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -56,6 +62,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +90,9 @@ import com.willian.nuvem.Nuvem
 import com.willian.nuvem.data.Account
 import com.willian.nuvem.data.CloudFile
 import com.willian.nuvem.data.ColorModel
+import com.willian.nuvem.data.FaceModel
+import com.willian.nuvem.data.FaceStore
+import androidx.compose.material.icons.filled.Face
 import com.willian.nuvem.data.ModelStore
 import com.willian.nuvem.data.SrStore
 import com.willian.nuvem.data.UpscaleModel
@@ -171,8 +181,17 @@ private fun colorize(preview: Bitmap): Bitmap {
     return Bitmap.createBitmap(PhotoEngine.paint(px, w, h, ab), w, h, Bitmap.Config.ARGB_8888)
 }
 
-/** Resultado da alta resolução, aguardando o usuário comparar e salvar. */
-private class Upscaled(val before: Bitmap, val after: Bitmap)
+/** Resultado de uma IA aguardando o usuário comparar e salvar. `faces` = true tem controle de intensidade. */
+private class Upscaled(val before: Bitmap, val after: Bitmap, val faces: Boolean = false)
+
+/** Mistura o depois sobre o antes na intensidade escolhida. */
+private fun blend(before: Bitmap, after: Bitmap, strength: Float): Bitmap {
+    if (strength >= 0.995f) return after
+    val out = before.copy(Bitmap.Config.ARGB_8888, true)
+    val paint = android.graphics.Paint().apply { alpha = (strength * 255).roundToInt() }
+    android.graphics.Canvas(out).drawBitmap(after, 0f, 0f, paint)
+    return out
+}
 
 private class Loaded(val file: File, val preview: Bitmap, val thumb: Bitmap, val fix: PhotoEngine.Fix)
 
@@ -209,6 +228,15 @@ fun EditorScreen(
     var askSrModel by remember { mutableStateOf(false) }
     var upscaling by remember { mutableStateOf<Int?>(null) }
     var result by remember { mutableStateOf<Upscaled?>(null) }
+    var askFaces by remember { mutableStateOf(false) }
+    var askFaceModel by remember { mutableStateOf(false) }
+    // Texto do andamento da restauração de rostos; null = parada.
+    var facing by remember { mutableStateOf<String?>(null) }
+    var strength by remember { mutableFloatStateOf(0.8f) }
+    // Zoom da prévia (só visual, não muda a foto salva).
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var shift by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(edit.geo.turns, edit.geo.ratio) { zoom = 1f; shift = Offset.Zero }
     // Qual controle a régua da aba Filtros está ajustando: 0 = filtro, 1 = restaurar, 2 = colorir.
     var focus by remember { mutableIntStateOf(0) }
 
@@ -218,13 +246,13 @@ fun EditorScreen(
         pos = history.lastIndex
     }
     fun change(e: Edit) { edit = e; commit() }
-    fun close() { if (upscaling != null) { onClose(); return }; if (saving) return; if (edit != Edit()) askDiscard = true else onClose() }
+    fun close() { if (upscaling != null || facing != null) { onClose(); return }; if (saving) return; if (edit != Edit()) askDiscard = true else onClose() }
     BackHandler { close() }
 
     // A alta resolução demora: não deixa a tela apagar no meio.
     val view = LocalView.current
-    DisposableEffect(upscaling != null) {
-        view.keepScreenOn = upscaling != null
+    DisposableEffect(upscaling != null || facing != null) {
+        view.keepScreenOn = upscaling != null || facing != null
         onDispose { view.keepScreenOn = false }
     }
 
@@ -336,7 +364,7 @@ fun EditorScreen(
     }
 
     fun tapUpscale() {
-        if (saving || coloring || downloading != null || upscaling != null) return
+        if (saving || coloring || downloading != null || upscaling != null || facing != null) return
         if (SrStore.ready) askUpscale = true else askSrModel = true
     }
 
@@ -388,14 +416,71 @@ fun EditorScreen(
         }
     }
 
+    fun tapFaces() {
+        if (saving || coloring || downloading != null || upscaling != null || facing != null) return
+        if (FaceStore.ready) askFaces = true else askFaceModel = true
+    }
+
+    fun downloadFaceModel() {
+        askFaceModel = false
+        facing = "Baixando modelo de rostos…"
+        scope.launch {
+            try {
+                FaceStore.download { p -> facing = "Baixando modelo de rostos… ${((p ?: 0f) * 100).toInt()}%" }
+                askFaces = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage("Falha ao baixar o modelo: ${e.message}")
+            }
+            facing = null
+        }
+    }
+
+    fun restoreFaces() {
+        val d = data ?: return
+        askFaces = false
+        saving = true
+        facing = "Procurando rostos…"
+        scope.launch {
+            try {
+                val found = withContext(Dispatchers.Default) {
+                    val base = render(PhotoIO.load(d.file, PhotoIO.MAX_SIDE), edit, d.fix, colors)
+                    val px = PhotoIO.pixels(base)
+                    val n = FaceModel.restore(px, base.width, base.height) { i, total ->
+                        ensureActive()
+                        facing = "Restaurando rosto $i de $total…  (X cancela)"
+                    }
+                    if (n == 0) null else Upscaled(
+                        base, Bitmap.createBitmap(px, base.width, base.height, Bitmap.Config.ARGB_8888), faces = true
+                    )
+                }
+                if (found == null) onMessage("Nenhum rosto encontrado nesta foto.")
+                else { strength = 0.8f; result = found }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage("Falha ao restaurar os rostos: ${e.message}")
+            } catch (e: OutOfMemoryError) {
+                onMessage("Falta memória para restaurar os rostos. Feche outros apps e tente de novo.")
+            }
+            facing = null
+            saving = false
+        }
+    }
+
     fun saveUpscaled(toFolder: Boolean) {
         val d = data ?: return
-        val big = result?.after ?: return
+        val done = result ?: return
+        val amount = strength
         saving = true
         scope.launch {
             try {
-                val name = PhotoIO.editedName(file.name).replace("-editada.", "-alta.")
-                val out = withContext(Dispatchers.Default) { PhotoIO.encode(big, d.file, file.name) }
+                val name = PhotoIO.editedName(file.name).replace("-editada.", if (done.faces) "-rostos." else "-alta.")
+                val out = withContext(Dispatchers.Default) {
+                    val big = if (done.faces) blend(done.before, done.after, amount) else done.after
+                    PhotoIO.encode(big, d.file, file.name)
+                }
                 try {
                     withContext(Dispatchers.IO) {
                         if (toFolder) out.inputStream().use {
@@ -427,7 +512,9 @@ fun EditorScreen(
                 else if (account.provider == Provider.LOCAL) "Na mesma pasta" else "Na nuvem",
             onSaveFolder = { saveUpscaled(true) },
             onSavePhone = { saveUpscaled(false) },
-            onDiscard = { if (!saving) result = null }
+            onDiscard = { if (!saving) result = null },
+            strength = strength,
+            onStrength = if (r.faces) { v -> strength = v } else null
         )
         return
     }
@@ -455,22 +542,67 @@ fun EditorScreen(
             val dragCrop = tool == 0
             val current by rememberUpdatedState(edit)
             if (bmp != null) {
-                Image(
-                    bmp.asImageBitmap(), null, contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(10.dp).pointerInput(dragCrop) {
-                        if (dragCrop) detectDragGestures(onDragEnd = { commit() }) { c, drag ->
-                            c.consume()
-                            val g = current.geo
-                            edit = current.copy(geo = g.copy(
-                                panX = (g.panX + drag.x / size.width * 3f).coerceIn(-1f, 1f),
-                                panY = (g.panY + drag.y / size.height * 3f).coerceIn(-1f, 1f)
-                            ))
+                val shownNow by rememberUpdatedState(bmp)
+                // A caixa de fora recebe os toques sem ampliar; só a imagem de dentro recebe o zoom.
+                Box(
+                    Modifier.fillMaxSize().padding(10.dp).clipToBounds().pointerInput(dragCrop) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var twoFingers = false
+                            var cropped = false
+                            var moved = Offset.Zero
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.changes.none { it.pressed }) break
+                                val fingers = event.changes.count { it.pressed }
+                                if (fingers >= 2) twoFingers = true
+                                val pan = event.calculatePan()
+                                moved += pan
+                                // Pequenos tremores de um toque não movem nada.
+                                if (!twoFingers && moved.getDistance() < viewConfiguration.touchSlop) continue
+                                if (fingers >= 2 || (zoom > 1f && !dragCrop)) {
+                                    val old = zoom
+                                    if (fingers >= 2) zoom = (zoom * event.calculateZoom()).coerceIn(1f, 6f)
+                                    // Mantém sob os dedos o mesmo ponto da foto.
+                                    val centroid = event.changes.filter { it.pressed }
+                                        .map { it.position }.reduce { x, y -> x + y } / fingers.toFloat()
+                                    val fromCenter = centroid - Offset(size.width / 2f, size.height / 2f)
+                                    val next = shift + pan + (fromCenter - pan - shift) * (1f - zoom / old)
+                                    val fit = minOf(size.width / shownNow.width.toFloat(), size.height / shownNow.height.toFloat())
+                                    val maxX = ((shownNow.width * fit * zoom - size.width) / 2f).coerceAtLeast(0f)
+                                    val maxY = ((shownNow.height * fit * zoom - size.height) / 2f).coerceAtLeast(0f)
+                                    shift = Offset(next.x.coerceIn(-maxX, maxX), next.y.coerceIn(-maxY, maxY))
+                                } else if (dragCrop && !twoFingers) {
+                                    val g = current.geo
+                                    edit = current.copy(geo = g.copy(
+                                        panX = (g.panX + pan.x / size.width * 3f / zoom).coerceIn(-1f, 1f),
+                                        panY = (g.panY + pan.y / size.height * 3f / zoom).coerceIn(-1f, 1f)
+                                    ))
+                                    cropped = true
+                                }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                            if (cropped) commit()
                         }
                     }
-                )
+                ) {
+                    Image(
+                        bmp.asImageBitmap(), null, contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            scaleX = zoom; scaleY = zoom; translationX = shift.x; translationY = shift.y
+                        }
+                    )
+                }
             }
             if (failed != null) Text(failed!!, color = Color.White, modifier = Modifier.padding(24.dp))
             else if (d == null || saving || coloring) CircularProgressIndicator(color = Cyan)
+            facing?.let {
+                Text(
+                    it, color = Color.White,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+                        .clip(CircleShape).background(Color(0xDD12121A)).padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
             upscaling?.let {
                 Text(
                     "Alta resolução… $it%  (X cancela)", color = Color.White,
@@ -540,6 +672,7 @@ fun EditorScreen(
                         }
                         AiCard("Colorir IA", Icons.Filled.Palette, edit.color > 0) { tapColor() }
                         AiCard("Alta resol.", Icons.Filled.HighQuality, upscaling != null) { tapUpscale() }
+                        AiCard("Rostos", Icons.Filled.Face, facing != null) { tapFaces() }
                         for (f in PhotoEngine.Filter.entries) {
                             val t = remember(d, f) { render(d.thumb, Edit(filter = f), null).asImageBitmap() }
                             Column(
@@ -632,6 +765,25 @@ fun EditorScreen(
                 "O resultado tem até 4096 pontos no lado maior.") },
             confirmButton = { TextButton(onClick = { upscale() }) { Text("Gerar") } },
             dismissButton = { TextButton(onClick = { askUpscale = false }) { Text("Agora não") } }
+        )
+    }
+    if (askFaceModel) {
+        AlertDialog(
+            onDismissRequest = { askFaceModel = false },
+            title = { Text("Baixar o modelo de rostos?") },
+            text = { Text("É feito só uma vez (${FaceStore.SIZE_LABEL}); use o Wi-Fi. A foto não sai do celular.") },
+            confirmButton = { TextButton(onClick = { downloadFaceModel() }) { Text("Baixar") } },
+            dismissButton = { TextButton(onClick = { askFaceModel = false }) { Text("Agora não") } }
+        )
+    }
+    if (askFaces) {
+        AlertDialog(
+            onDismissRequest = { askFaces = false },
+            title = { Text("Restaurar rostos") },
+            text = { Text("A IA redesenha os detalhes dos rostos, e a fisionomia pode mudar um pouco. " +
+                "Depois você compara, escolhe a intensidade e decide se salva.") },
+            confirmButton = { TextButton(onClick = { restoreFaces() }) { Text("Restaurar") } },
+            dismissButton = { TextButton(onClick = { askFaces = false }) { Text("Agora não") } }
         )
     }
     if (askDiscard) {

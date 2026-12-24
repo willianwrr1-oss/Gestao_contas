@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,7 +37,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 
-/** Antes e depois da alta resolução: as duas imagens ficam no mesmo zoom e na mesma posição. */
+/**
+ * Antes e depois: as duas imagens ficam no mesmo zoom e na mesma posição.
+ * Com `onStrength`, o depois é misturado sobre o antes na intensidade escolhida (mesmo tamanho).
+ */
 @Composable
 fun CompareScreen(
     before: Bitmap,
@@ -45,7 +49,9 @@ fun CompareScreen(
     folderLabel: String?,
     onSaveFolder: () -> Unit,
     onSavePhone: () -> Unit,
-    onDiscard: () -> Unit
+    onDiscard: () -> Unit,
+    strength: Float = 1f,
+    onStrength: ((Float) -> Unit)? = null
 ) {
     var original by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -71,15 +77,24 @@ fun CompareScreen(
             },
             contentAlignment = Alignment.Center
         ) {
-            Image(
-                if (original) small else large, null,
-                contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium,
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y
-                }
-            )
+            val placed = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y
+            }
+            if (original || onStrength != null) {
+                Image(small, null, contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium, modifier = placed)
+            }
+            if (!original) {
+                Image(
+                    large, null, contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium,
+                    modifier = placed, alpha = if (onStrength != null) strength else 1f
+                )
+            }
         }
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onStrength != null) {
+                Text("Intensidade: ${(strength * 100).toInt()}%", color = Color.White)
+                Slider(value = strength, onValueChange = onStrength, enabled = !busy)
+            }
             OutlinedButton(onClick = { original = !original }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (original) "Ver depois" else "Ver antes")
             }

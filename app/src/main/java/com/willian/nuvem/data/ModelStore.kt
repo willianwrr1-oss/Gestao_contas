@@ -45,6 +45,25 @@ object SrStore {
     }
 }
 
+/** Restauração de rostos: detector YuNet (MIT) e GFPGAN 1.4 em ONNX. */
+object FaceStore {
+    private const val YUNET =
+        "https://huggingface.co/pollen-robotics/face_detection_yunet_2023mar/resolve/cae5105442f526e640c80d47b86e1e492e9dd08a/face_detection_yunet_2023mar.onnx"
+    private const val GFPGAN =
+        "https://huggingface.co/Meeperomi/GFPGANv1.4-onnx/resolve/08f01916936d4cc475ef4166587d0faa87bb7550/GFPGANv1.4.onnx"
+    const val SIZE_LABEL = "cerca de 340 MB"
+
+    private val dir: File get() = File(Nuvem.app.filesDir, "modelos/rostos")
+    val detector: File get() = File(dir, "yunet.onnx")
+    val restorer: File get() = File(dir, "gfpgan-1.4.onnx")
+    val ready: Boolean get() = detector.exists() && restorer.exists()
+
+    suspend fun download(onProgress: (Float?) -> Unit) = withContext(Dispatchers.IO) {
+        fetch(YUNET, "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4", detector) { }
+        fetch(GFPGAN, "cd7311b8d9e13cdb1e208b12363182da58c7bf45e26d1aa67bbeac4751aae92e", restorer, onProgress)
+    }
+}
+
 private suspend fun fetch(url: String, sha256: String, file: File, onProgress: (Float?) -> Unit) {
     file.parentFile?.mkdirs()
     val tmp = File(file.path + ".part")
