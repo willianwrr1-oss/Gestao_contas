@@ -333,7 +333,8 @@ class MegaNode(
     val ts: Long,
     val aesKey: ByteArray,
     val nonce: ByteArray?,
-    val restoreTo: String?
+    val restoreTo: String?,
+    val key: ByteArray? = null   // chave completa (32 bytes no arquivo, 16 na pasta), usada nos links
 )
 
 class MegaProvider(
@@ -347,6 +348,13 @@ class MegaProvider(
     @Volatile private var nodes: Map<String, MegaNode> = emptyMap()
     private var shareKeys: Map<String, ByteArray> = emptyMap()
     private var syncNote = ""
+
+    /** Itens com link público: item → código do link. */
+    private val exported = HashMap<String, String>()
+
+    /** Pastas compartilhadas → com quem ("EXP" é o link público; os demais são contatos). */
+    private val outShares = HashMap<String, MutableSet<String>>()
+    private fun withContacts(h: String) = outShares[h].orEmpty().any { it != "EXP" }
     private val created = HashMap<String, MegaNode>()
     private val gone = HashSet<String>()
     private var rootH = ""
@@ -378,12 +386,19 @@ class MegaProvider(
         // Chaves das pastas que esta conta compartilha (itens criados por convidados só abrem com elas).
         val shares = HashMap<String, ByteArray>()
         r.optJSONArray("ok")?.let { ok ->
-            for (i in 0 until ok.length()) runCatching {
-                val s = ok.getJSONObject(i)
-                shares[s.getString("h")] = MegaCrypto.ecb(master, MegaCrypto.b64d(s.getString("k")), false)
-            }
+            for (i in 0 until ok.length()) ok.optJSONObject(i)?.let { readShareKey(it.optString("h"), it, shares) }
         }
         shareKeys = shares
+        exported.clear()
+        outShares.clear()
+        r.optJSONArray("ph")?.let { a ->
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let { exported[it.optString("h")] = it.optString("ph") }
+        }
+        r.optJSONArray("s")?.let { a ->
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let {
+                outShares.getOrPut(it.optString("h")) { HashSet() }.add(it.optString("u"))
+            }
+        }
         val map = HashMap<String, MegaNode>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
@@ -400,6 +415,7 @@ class MegaProvider(
         val applied = runCatching { catchUp(r.optString("sn"), map) }
         applied.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
         syncNote = applied.fold({ "$it mudanças recentes" }, { "mudanças recentes não lidas: ${it.message}" })
+        shareKeys = shareKeys + savedShareKeys().filterKeys { it !in shareKeys }
         // Pasta criada por aqui que o servidor ainda não incluiu na lista continua visível.
         created.values.forEach { if (it.h !in map && it.h !in gone) map[it.h] = it }
         nodes = map
@@ -439,11 +455,21 @@ class MegaProvider(
                         val attr = readAttr(old.aesKey, p.optString("at")) ?: continue
                         map[old.h] = MegaNode(
                             old.h, old.p, old.t, attr.optString("n"), old.size, old.ts,
-                            old.aesKey, old.nonce, attr.optString("rr").ifEmpty { null }
+                            old.aesKey, old.nonce, attr.optString("rr").ifEmpty { null }, old.key
                         )
                         count++
                     }
                     "d" -> { deleted.add(p.optString("n")); count++ }
+                    "ph" -> {
+                        if (p.optInt("d") == 1) exported.remove(p.optString("h"))
+                        else exported[p.optString("h")] = p.optString("ph")
+                    }
+                    "s", "s2" -> {
+                        val h = p.optString("n")
+                        shareKeys = HashMap(shareKeys).also { readShareKey(h, p, it) }
+                        val users = outShares.getOrPut(h) { HashSet() }
+                        if (p.has("r")) users.add(p.optString("u")) else users.remove(p.optString("u"))
+                    }
                 }
             }
             val next = r.optString("sn")
@@ -507,7 +533,8 @@ class MegaProvider(
         val attr = readAttr(aes, o.optString("a")) ?: return null
         return MegaNode(
             o.getString("h"), o.optString("p"), t, attr.optString("n"),
-            o.optLong("s", -1), o.optLong("ts") * 1000, aes, nonce, attr.optString("rr").ifEmpty { null }
+            o.optLong("s", -1), o.optLong("ts") * 1000, aes, nonce, attr.optString("rr").ifEmpty { null },
+            full.copyOf(if (t == 0) 32 else 16)
         )
     }
 
@@ -655,7 +682,9 @@ class MegaProvider(
         val node = JSONObject().put("h", token).put("t", 0)
             .put("a", MegaCrypto.encAttr(key, name))
             .put("k", MegaCrypto.b64e(MegaCrypto.ecb(master, nodeKey, true)))
-        api.call(JSONObject().put("a", "p").put("t", parent).put("n", JSONArray().put(node)))
+        api.call(
+            JSONObject().put("a", "p").put("t", parent).put("n", JSONArray().put(node)).withShareKeys(parent, token, nodeKey)
+        )
         // O arquivo já está na Mega: falhar ao reler a lista não pode ser contado como erro de envio.
         try {
             ensure(true)
@@ -674,7 +703,9 @@ class MegaProvider(
             .put("k", MegaCrypto.b64e(MegaCrypto.ecb(master, key, true)))
         val parent = parentId ?: rootH
         if (parent.isEmpty()) throw IOException("Mega: a pasta principal da conta não foi carregada. Atualize e tente de novo.")
-        val answer = api.call(JSONObject().put("a", "p").put("t", parent).put("n", JSONArray().put(node)))
+        val answer = api.call(
+            JSONObject().put("a", "p").put("t", parent).put("n", JSONArray().put(node)).withShareKeys(parent, "xxxxxxxx", key)
+        )
         // A Mega devolve a pasta criada; ela entra direto na lista, sem baixar a conta inteira de novo.
         val made = (answer as? JSONObject)?.optJSONArray("f")?.optJSONObject(0)
             ?: throw IOException("A Mega não confirmou a criação da pasta (resposta: ${answer.toString().take(80)}).")
@@ -682,7 +713,7 @@ class MegaProvider(
             // Nome e chave acabaram de ser gerados aqui; da resposta só é preciso o identificador.
             val folder = MegaNode(
                 made.getString("h"), parent, 1, name, -1,
-                made.optLong("ts", System.currentTimeMillis() / 1000) * 1000, key, null, null
+                made.optLong("ts", System.currentTimeMillis() / 1000) * 1000, key, null, null, key
             )
             created[folder.h] = folder
             nodes = nodes + (folder.h to folder)
@@ -718,5 +749,131 @@ class MegaProvider(
         ensure(true)
         nodes.values.filter { it.p == rubbishH }.forEach { api.call(JSONObject().put("a", "d").put("n", it.h)) }
         ensure(true)
+    }
+
+    // ---- compartilhar ----
+    // O link da Mega leva a chave que abre os arquivos: a do próprio arquivo ou, na pasta, uma chave de
+    // compartilhamento que precisa ser entregue à Mega junto com a de cada item, cifrada com ela.
+
+    /** Só leitura: a Mega não oferece link comum de edição. */
+    override val shareRoles get() = listOf(ShareRole.VIEW)
+
+    private val savedKey = "megaShares:${session.email}"
+
+    /** Chaves criadas neste app, guardadas cifradas com a chave mestra da conta. */
+    private fun savedShareKeys(): Map<String, ByteArray> = runCatching {
+        val o = JSONObject(Nuvem.prefs.getString(savedKey, "{}")!!)
+        o.keys().asSequence().toList().filter { h ->
+            // Só vale para o link que este app criou; se outro foi feito pelo site, a chave é outra.
+            val ph = o.getJSONObject(h).optString("ph")
+            h in exported && (ph.isEmpty() || ph == exported[h])
+        }.associateWith { MegaCrypto.ecb(master, MegaCrypto.b64d(o.getJSONObject(it).getString("k")), false) }
+    }.getOrDefault(emptyMap())
+
+    private fun saveShareKey(h: String, key: ByteArray?, ph: String = "") {
+        val o = runCatching { JSONObject(Nuvem.prefs.getString(savedKey, "{}")!!) }.getOrDefault(JSONObject())
+        if (key == null) o.remove(h)
+        else o.put(h, JSONObject().put("k", MegaCrypto.b64e(MegaCrypto.ecb(master, key, true))).put("ph", ph))
+        Nuvem.prefs.edit().putString(savedKey, o.toString()).apply()
+    }
+
+    /** Assinatura da pasta: confirma que a chave de compartilhamento foi gravada por esta conta. */
+    private fun shareAuth(h: String) = MegaCrypto.b64e(MegaCrypto.ecb(master, (h + h).toByteArray(Charsets.US_ASCII), true))
+
+    /** Contas novas recebem "ok" preenchido com zeros; sem a assinatura certa, a chave não vale. */
+    private fun readShareKey(h: String, o: JSONObject, into: MutableMap<String, ByteArray>) {
+        runCatching {
+            if (h.length != 8 || o.optString("ha") != shareAuth(h)) return
+            into[h] = MegaCrypto.ecb(master, MegaCrypto.b64d(o.getString(if (o.has("ok")) "ok" else "k")), false)
+        }
+    }
+
+    /** Item novo dentro de pasta compartilhada: sem isto, quem tem o link veria o item sem conseguir abrir. */
+    private fun JSONObject.withShareKeys(parent: String, handle: String, key: ByteArray): JSONObject {
+        val shares = ArrayList<String>()
+        var cur = nodes[parent]
+        while (cur != null && shares.size < 50) {
+            if (cur.h in shareKeys && (cur.h in exported || !outShares[cur.h].isNullOrEmpty())) shares.add(cur.h)
+            cur = nodes[cur.p]
+        }
+        if (shares.isEmpty()) return this
+        val keys = JSONArray()
+        shares.forEachIndexed { i, s -> keys.put(i).put(0).put(MegaCrypto.b64e(MegaCrypto.ecb(shareKeys.getValue(s), key, true))) }
+        return put("cr", JSONArray().put(JSONArray(shares)).put(JSONArray().put(handle)).put(keys))
+    }
+
+    private fun node(file: CloudFile) = nodes[file.id] ?: throw IOException("Item não encontrado na Mega.")
+
+    private fun link(n: MegaNode): ShareInfo {
+        val ph = exported[n.h] ?: return ShareInfo(false, null, ShareRole.VIEW)
+        val key = if (n.t == 1) shareKeys[n.h] else n.key
+        val note = "Esta pasta já tem um link criado fora deste app, e só o site da Mega consegue mostrá-lo. " +
+            "Copie por lá ou pare de compartilhar aqui e crie outro."
+        return if (key == null) ShareInfo(true, null, ShareRole.VIEW, note)
+        else ShareInfo(true, "https://mega.nz/${if (n.t == 1) "folder" else "file"}/$ph#${MegaCrypto.b64e(key)}", ShareRole.VIEW)
+    }
+
+    override suspend fun shareInfo(file: CloudFile): ShareInfo {
+        ensure()
+        return link(node(file))
+    }
+
+    override suspend fun shareLink(file: CloudFile, role: ShareRole): ShareInfo {
+        ensure(true)
+        val n = node(file)
+        if (n.h in exported) return link(n)
+        if (n.key == null) throw IOException("O app não conseguiu ler a chave deste item.")
+        if (n.t == 1) {
+            // Trocar a chave de uma pasta já compartilhada tiraria o acesso de quem a recebeu.
+            if (withContacts(n.h) && n.h !in shareKeys)
+                throw IOException("Esta pasta já está compartilhada com contatos. Crie o link pelo site da Mega.")
+            val key = shareKeys[n.h] ?: ByteArray(16).also { SecureRandom().nextBytes(it) }
+            // Guarda antes de enviar: se a resposta se perder, a chave do link não se perde junto.
+            saveShareKey(n.h, key)
+            val items = ArrayList<MegaNode>()
+            var level = listOf(n)
+            val children = nodes.values.groupBy { it.p }
+            while (level.isNotEmpty()) {
+                items.addAll(level)
+                level = level.flatMap { children[it.h].orEmpty() }
+            }
+            val ids = JSONArray()
+            val keys = JSONArray()
+            items.filter { it.key != null }.forEachIndexed { i, it ->
+                ids.put(it.h)
+                keys.put(0).put(i).put(MegaCrypto.b64e(MegaCrypto.ecb(key, it.key!!, true)))
+            }
+            val r = api.call(
+                JSONObject().put("a", "s2").put("n", n.h)
+                    .put("s", JSONArray().put(JSONObject().put("u", "EXP").put("r", 0)))
+                    .put("ok", MegaCrypto.b64e(MegaCrypto.ecb(master, key, true))).put("ha", shareAuth(n.h))
+                    .put("cr", JSONArray().put(JSONArray().put(n.h)).put(ids).put(keys))
+            )
+            val code = (r as? JSONObject)?.optJSONArray("r")?.optInt(0) ?: 0
+            if (code < 0) throw MegaException(code)
+            shareKeys = shareKeys + (n.h to key)
+            outShares.getOrPut(n.h) { HashSet() }.add("EXP")
+        }
+        val answer = api.call(JSONObject().put("a", "l").put("n", n.h))
+        val ph = (answer as? JSONObject)?.optString("ph") ?: answer.toString()
+        if (ph.length != 8) throw IOException("A Mega não devolveu o link (resposta: ${ph.take(40)}).")
+        exported[n.h] = ph
+        if (n.t == 1) saveShareKey(n.h, shareKeys[n.h], ph)
+        return link(n)
+    }
+
+    override suspend fun stopSharing(file: CloudFile) {
+        ensure()
+        val n = node(file)
+        if (n.t == 1) api.call(
+            JSONObject().put("a", "s2").put("n", n.h).put("s", JSONArray().put(JSONObject().put("u", "EXP").put("r", "")))
+        ) else api.call(JSONObject().put("a", "l").put("n", n.h).put("d", 1))
+        exported.remove(n.h)
+        if (n.t == 1) {
+            saveShareKey(n.h, null)
+            outShares[n.h]?.remove("EXP")
+            // Sem contatos, o próximo link usa uma chave nova.
+            if (!withContacts(n.h)) shareKeys = shareKeys - n.h
+        }
     }
 }

@@ -150,4 +150,49 @@ class GoogleDriveProvider(override val account: Account, private val auth: OAuth
     override suspend fun emptyTrash() {
         json(Request.Builder().url("$api/files/trash").delete())
     }
+
+    // ---- compartilhar ----
+
+    override val shareRoles get() = ShareRole.entries.toList()
+    override val canInvite get() = true
+
+    private fun roleName(r: ShareRole) = if (r == ShareRole.EDIT) "writer" else "reader"
+
+    /** Endereço do item e as permissões do tipo "qualquer pessoa com o link". */
+    private suspend fun sharing(file: CloudFile): Pair<String, List<JSONObject>> {
+        val o = json(Request.Builder().url("$api/files/${file.id}?fields=webViewLink,permissions(id,type,role)"))
+        val arr = o.optJSONArray("permissions") ?: JSONArray()
+        return o.optString("webViewLink") to
+            (0 until arr.length()).map { arr.getJSONObject(it) }.filter { it.optString("type") == "anyone" }
+    }
+
+    override suspend fun shareInfo(file: CloudFile): ShareInfo {
+        val (link, open) = sharing(file)
+        val role = if (open.any { it.optString("role") == "writer" }) ShareRole.EDIT else ShareRole.VIEW
+        return ShareInfo(open.isNotEmpty(), link.takeIf { open.isNotEmpty() && it.isNotEmpty() }, role)
+    }
+
+    override suspend fun shareLink(file: CloudFile, role: ShareRole): ShareInfo {
+        val current = sharing(file).second.firstOrNull()
+        val body = JSONObject().put("role", roleName(role))
+        val base = "$api/files/${file.id}/permissions"
+        if (current == null) json(Request.Builder().url(base).post(body.put("type", "anyone").toString().toRequestBody(Net.JSON)))
+        else if (current.optString("role") != roleName(role))
+            json(Request.Builder().url("$base/${current.getString("id")}").patch(body.toString().toRequestBody(Net.JSON)))
+        return shareInfo(file)
+    }
+
+    override suspend fun stopSharing(file: CloudFile) {
+        sharing(file).second.forEach {
+            json(Request.Builder().url("$api/files/${file.id}/permissions/${it.getString("id")}").delete())
+        }
+    }
+
+    override suspend fun invite(file: CloudFile, email: String, role: ShareRole) {
+        val body = JSONObject().put("type", "user").put("role", roleName(role)).put("emailAddress", email)
+        json(
+            Request.Builder().url("$api/files/${file.id}/permissions?sendNotificationEmail=true")
+                .post(body.toString().toRequestBody(Net.JSON))
+        )
+    }
 }

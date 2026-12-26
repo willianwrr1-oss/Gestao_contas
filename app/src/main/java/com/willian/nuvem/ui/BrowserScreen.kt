@@ -288,7 +288,7 @@ fun BrowserScreen(
                                     SectionTitle("Pastas", folders.size)
                                 }
                                 gridItems(folders, key = { it.id }, contentType = { "pasta" }) { f ->
-                                    FolderCard(f, onClick = { ctl.enter(f) }, onTrash = { toTrash = f })
+                                    FolderCard(ctl.account, f, onClick = { ctl.enter(f) }, onTrash = { toTrash = f })
                                 }
                             }
                             if (files.isNotEmpty()) {
@@ -386,6 +386,7 @@ private fun FileRow(account: Account, f: CloudFile, onClick: () -> Unit, onDownl
                         )
                         FavoriteMenuItem(account, f) { menu = false }
                     }
+                    ShareMenuItem(account, f) { menu = false }
                     DropdownMenuItem(
                         text = { Text("Mover para a lixeira") },
                         leadingIcon = { Icon(Icons.Filled.Delete, null) },
@@ -458,7 +459,7 @@ private fun SectionTitle(text: String, count: Int) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FolderCard(f: CloudFile, onClick: () -> Unit, onTrash: () -> Unit) {
+private fun FolderCard(account: Account, f: CloudFile, onClick: () -> Unit, onTrash: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
@@ -477,6 +478,7 @@ private fun FolderCard(f: CloudFile, onClick: () -> Unit, onTrash: () -> Unit) {
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Opções") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        ShareMenuItem(account, f) { menu = false }
                         DropdownMenuItem(
                             text = { Text("Mover para a lixeira") },
                             leadingIcon = { Icon(Icons.Filled.Delete, null) },

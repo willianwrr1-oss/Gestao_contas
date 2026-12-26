@@ -118,6 +118,7 @@ fun GridItem(
                         )
                         FavoriteMenuItem(account, f) { menu = false }
                     }
+                    ShareMenuItem(account, f) { menu = false }
                     DropdownMenuItem(
                         text = { Text("Mover para a lixeira") },
                         leadingIcon = { Icon(Icons.Filled.Delete, null) },

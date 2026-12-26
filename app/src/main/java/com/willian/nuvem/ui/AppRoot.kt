@@ -122,6 +122,9 @@ fun AppRoot(
                 }
             }
         }
+        ShareTarget.current?.let { (account, file) ->
+            key(account.id, file.id) { ShareDialog(account, file) { ShareTarget.current = null } }
+        }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp))
         if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter).statusBarsPadding())
     }

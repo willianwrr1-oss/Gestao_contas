@@ -149,4 +149,66 @@ class OneDriveProvider(override val account: Account, private val auth: OAuthSes
     override suspend fun restore(file: CloudFile): Unit = throw IOException("Restaure pelo site do OneDrive.")
     override suspend fun deleteForever(file: CloudFile): Unit = throw IOException("Exclua pelo site do OneDrive.")
     override suspend fun emptyTrash(): Unit = throw IOException("Esvazie pelo site do OneDrive.")
+
+    // ---- compartilhar ----
+
+    override val shareRoles get() = ShareRole.entries.toList()
+    override val canInvite get() = true
+
+    /** Links "qualquer pessoa" criados no próprio item (os herdados da pasta acima não entram). */
+    private suspend fun openLinks(file: CloudFile): List<JSONObject> {
+        val arr = json(Request.Builder().url("$api/me/drive/items/${file.id}/permissions")).optJSONArray("value")
+            ?: return emptyList()
+        return (0 until arr.length()).map { arr.getJSONObject(it) }.filter { p ->
+            val l = p.optJSONObject("link")
+            l != null && l.optString("webUrl").isNotEmpty() && l.optString("type") in listOf("view", "edit") &&
+                l.optString("scope", "anonymous") == "anonymous" &&
+                p.optJSONObject("inheritedFrom")?.optString("id").isNullOrEmpty()
+        }
+    }
+
+    private fun info(p: JSONObject): ShareInfo {
+        val l = p.getJSONObject("link")
+        return ShareInfo(true, l.getString("webUrl"), if (l.optString("type") == "edit") ShareRole.EDIT else ShareRole.VIEW)
+    }
+
+    override suspend fun shareInfo(file: CloudFile): ShareInfo {
+        val links = openLinks(file)
+        // Com mais de um link, mostra o de maior alcance.
+        val p = links.firstOrNull { it.getJSONObject("link").optString("type") == "edit" } ?: links.firstOrNull()
+        return p?.let { info(it) } ?: ShareInfo(false, null, ShareRole.VIEW)
+    }
+
+    override suspend fun shareLink(file: CloudFile, role: ShareRole): ShareInfo {
+        val type = if (role == ShareRole.EDIT) "edit" else "view"
+        val made = json(
+            Request.Builder().url("$api/me/drive/items/${file.id}/createLink")
+                .post(JSONObject().put("type", type).put("scope", "anonymous").toString().toRequestBody(Net.JSON))
+        )
+        if (made.optJSONObject("link")?.optString("webUrl").isNullOrEmpty())
+            throw IOException("O OneDrive não devolveu o link.")
+        // Só um link fica valendo: trocar "editar" por "ver" precisa derrubar o link antigo de edição.
+        openLinks(file).filter { it.optString("id") != made.optString("id") && it.getJSONObject("link").optString("type") != type }
+            .forEach { remove(file, it) }
+        return info(made)
+    }
+
+    private suspend fun remove(file: CloudFile, p: JSONObject) {
+        json(Request.Builder().url("$api/me/drive/items/${file.id}/permissions/${p.getString("id")}").delete())
+    }
+
+    override suspend fun stopSharing(file: CloudFile) = openLinks(file).forEach { remove(file, it) }
+
+    override suspend fun invite(file: CloudFile, email: String, role: ShareRole) {
+        val body = JSONObject().put("requireSignIn", true).put("sendInvitation", true)
+            .put("roles", org.json.JSONArray().put(if (role == ShareRole.EDIT) "write" else "read"))
+            .put("recipients", org.json.JSONArray().put(JSONObject().put("email", email)))
+        val r = json(
+            Request.Builder().url("$api/me/drive/items/${file.id}/invite").post(body.toString().toRequestBody(Net.JSON))
+        )
+        // O convite pode falhar para a pessoa mesmo com a resposta geral de sucesso.
+        r.optJSONArray("value")?.optJSONObject(0)?.optJSONObject("error")?.let {
+            throw IOException(it.optString("localizedMessage").ifEmpty { it.optString("message").ifEmpty { "Convite não enviado." } })
+        }
+    }
 }

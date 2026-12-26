@@ -11,6 +11,12 @@ import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
 
+/** O que a pessoa pode fazer com o item compartilhado. */
+enum class ShareRole(val label: String) { VIEW("Pode ver"), EDIT("Pode editar") }
+
+/** Link público de um item. `active` sem `link` = existe um link, mas o app não consegue montá-lo (ver `note`). */
+class ShareInfo(val active: Boolean, val link: String?, val role: ShareRole, val note: String? = null)
+
 /** Contrato único: cada nuvem (e o armazenamento do celular) implementa estas operações. */
 interface CloudProvider {
     val account: Account
@@ -41,6 +47,21 @@ interface CloudProvider {
 
     /** Botão Atualizar: descarta o que estiver guardado em memória. Pode devolver um resumo para mostrar na tela. */
     suspend fun refresh(): String? = null
+
+    // ---- compartilhar (o celular não oferece) ----
+
+    /** Permissões que o link pode ter; lista vazia = não compartilha por link. */
+    val shareRoles: List<ShareRole> get() = emptyList()
+
+    /** Se dá para convidar uma pessoa pelo e-mail. */
+    val canInvite: Boolean get() = false
+
+    suspend fun shareInfo(file: CloudFile): ShareInfo = throw IOException("Esta conta não compartilha arquivos.")
+
+    /** Cria o link ou troca a permissão do link que já existe. */
+    suspend fun shareLink(file: CloudFile, role: ShareRole): ShareInfo = throw IOException("Esta conta não compartilha arquivos.")
+    suspend fun stopSharing(file: CloudFile) { throw IOException("Esta conta não compartilha arquivos.") }
+    suspend fun invite(file: CloudFile, email: String, role: ShareRole) { throw IOException("Esta conta não envia convites.") }
 }
 
 object Net {

@@ -4,6 +4,11 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.16.0
+- Compartilhar pastas e arquivos do Google Drive, OneDrive e Mega: menu de três pontos, Compartilhar.
+- Criar link, copiar ou enviar por outro app, ver se já existe link e parar de compartilhar.
+- Google Drive e OneDrive: escolher entre "Pode ver" e "Pode editar" e convidar pessoas pelo e-mail.
+
 ## 1.15.0
 - Histórico de envios (ícone de nuvem no alto da tela inicial e menu + das pastas): mostra cada arquivo, o destino, se foi enviado e o motivo quando deu erro.
 - Um arquivo com erro não interrompe os demais. No fim aparece quantos foram enviados e quantos falharam.
