@@ -4,6 +4,12 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.17.0
+- Vídeos antigos abrem no app: RMVB, RM, WMV, ASF, FLV, F4V, MPG, MPEG, VOB, M2TS, MTS, DIVX e OGV, com o motor do VLC.
+- MKV, AVI e outros que abriam sem som ou sem imagem passam sozinhos para o motor do VLC.
+- Nesses vídeos: avançar e voltar, velocidade, ajuste de tela, faixa de áudio, legenda e continuar de onde parou.
+- O APK fica maior por causa do motor do VLC.
+
 ## 1.16.0
 - Compartilhar pastas e arquivos do Google Drive, OneDrive e Mega: menu de três pontos, Compartilhar.
 - Criar link, copiar ou enviar por outro app, ver se já existe link e parar de compartilhar.

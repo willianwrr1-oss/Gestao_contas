@@ -79,6 +79,8 @@ android {
     }
 
     packaging {
+        // O VLC e outras bibliotecas podem trazer a mesma peça do C++; basta uma.
+        jniLibs { pickFirsts += "**/libc++_shared.so" }
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     }
 }
@@ -103,6 +105,8 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("androidx.media3:media3-datasource:1.4.1")
     implementation("com.google.guava:guava:33.2.1-android")
+    // Motor do VLC, para vídeos antigos (RMVB, WMV, FLV, MPG...)
+    implementation("org.videolan.android:libvlc-all:3.6.2")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("net.openid:appauth:0.11.1")

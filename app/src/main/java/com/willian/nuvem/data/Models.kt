@@ -38,12 +38,20 @@ enum class FileKind { FOLDER, IMAGE, AUDIO, VIDEO, PDF, TEXT, DOCX, XLSX, PPTX, 
 object FileTypes {
     fun ext(name: String) = name.substringAfterLast('.', "").lowercase()
 
+    /** Vídeos antigos, que o player do Android não lê (ou lê pela metade): vão direto para o motor do VLC. */
+    private val vlcVideo = setOf(
+        "rmvb", "rm", "wmv", "asf", "flv", "f4v", "mpg", "mpeg", "vob", "m2ts", "mts", "divx", "ogv"
+    )
+
+    fun needsVlc(name: String) = ext(name) in vlcVideo
+
     fun kind(f: CloudFile): FileKind {
         if (f.isFolder) return FileKind.FOLDER
         return when (ext(f.name)) {
             "jpg", "jpeg", "png", "gif", "webp", "bmp" -> FileKind.IMAGE
             "mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "opus", "amr", "mka" -> FileKind.AUDIO
             "mp4", "mkv", "webm", "3gp", "mov", "avi", "m4v", "ts" -> FileKind.VIDEO
+            in vlcVideo -> FileKind.VIDEO
             "pdf" -> FileKind.PDF
             "txt", "md", "csv", "json", "xml", "log", "ini", "yaml", "yml", "html", "htm",
             "css", "js", "kt", "java", "py", "sh", "sql", "conf", "properties", "tsv", "srt", "lrc" -> FileKind.TEXT
@@ -55,7 +63,8 @@ object FileTypes {
     }
 
     fun mime(name: String): String =
-        MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext(name)) ?: "application/octet-stream"
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext(name))
+            ?: if (needsVlc(name)) "video/*" else "application/octet-stream"
 }
 
 private val ptBr: Locale = Locale.forLanguageTag("pt-BR")

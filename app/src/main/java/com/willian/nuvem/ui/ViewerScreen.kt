@@ -269,6 +269,9 @@ private fun MediaContent(
     var askPos by remember { mutableStateOf<Long?>(null) }
     var started by remember { mutableStateOf(false) }
     var playCalled by remember { mutableStateOf(false) }
+    // Formatos antigos usam o motor do VLC; os demais só passam para ele se o player do Android não der conta.
+    var useVlc by remember(file.id) { mutableStateOf(kind == FileKind.VIDEO && FileTypes.needsVlc(file.name)) }
+    var vlcStart by remember(file.id) { mutableStateOf<Long?>(null) }
 
     DisposableEffect(Unit) {
         val future = MediaController.Builder(ctx, SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))).buildAsync()
@@ -293,10 +296,48 @@ private fun MediaContent(
         c.play()
     }
 
+    fun begin(startMs: Long) {
+        if (useVlc) vlcStart = startMs else controller?.let { play(it, startMs) }
+    }
+
+    DisposableEffect(controller, useVlc) {
+        val c = controller
+        if (c == null || useVlc || kind != FileKind.VIDEO) return@DisposableEffect onDispose { }
+        fun toVlc() {
+            vlcStart = c.currentPosition.coerceAtLeast(0L)
+            useVlc = true
+            c.stop()
+        }
+        /** Imagem ou som gravados de um jeito que este celular não decodifica (o player tocaria pela metade, sem avisar). */
+        fun check(t: androidx.media3.common.Tracks) {
+            if (useVlc || c.currentMediaItem?.mediaId != mediaId) return
+            val missing = listOf(androidx.media3.common.C.TRACK_TYPE_VIDEO, androidx.media3.common.C.TRACK_TYPE_AUDIO)
+                .any { t.containsType(it) && !t.isTypeSupported(it, true) }
+            if (missing) toVlc()
+        }
+        val watcher = object : Player.Listener {
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = check(tracks)
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // 3000 a 4999: formato ou decodificação. Erros de rede ficam como estavam.
+                if (!useVlc && c.currentMediaItem?.mediaId == mediaId && error.errorCode in 3000..4999) toVlc()
+            }
+        }
+        c.addListener(watcher)
+        check(c.currentTracks)
+        onDispose { c.removeListener(watcher) }
+    }
+
     LaunchedEffect(controller) {
         val c = controller ?: return@LaunchedEffect
         if (started) return@LaunchedEffect
         started = true
+        if (useVlc) {
+            c.pause() // música que estivesse tocando em segundo plano
+            val last = Nuvem.positions.get(mediaId)
+            if (last != null && last.first > 5000 && (last.second <= 0 || last.first < last.second - 5000)) askPos = last.first
+            else vlcStart = 0L
+            return@LaunchedEffect
+        }
         val alreadyLoaded = c.currentMediaItem?.mediaId == mediaId &&
             c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED
         if (alreadyLoaded) {
@@ -317,15 +358,17 @@ private fun MediaContent(
             title = { Text("Continuar de onde parou?") },
             text = { Text("Você parou em ${fmtTime(pos)}.") },
             confirmButton = {
-                TextButton(onClick = { controller?.let { play(it, pos) }; askPos = null }) { Text("Continuar de ${fmtTime(pos)}") }
+                TextButton(onClick = { begin(pos); askPos = null }) { Text("Continuar de ${fmtTime(pos)}") }
             },
             dismissButton = {
-                TextButton(onClick = { controller?.let { play(it, 0) }; askPos = null }) { Text("Recomeçar") }
+                TextButton(onClick = { begin(0); askPos = null }) { Text("Recomeçar") }
             }
         )
     }
 
-    if (kind == FileKind.VIDEO) {
+    if (useVlc) {
+        vlcStart?.let { VlcPlayerUi(account, file, mediaId, it, immersive, inPip, onBack, onPrev, onNext) }
+    } else if (kind == FileKind.VIDEO) {
         VideoPlayerUi(controller, file.name, file.size, immersive, inPip, onBack, onPrev, onNext)
     } else {
         val info = rememberPlaybackInfo(controller)
