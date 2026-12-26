@@ -4,6 +4,9 @@ A versão do app é o primeiro título `## x.y.z` deste arquivo. O texto abaixo 
 aparece como "O que mudou" na tela Atualização e na Release do GitHub.
 Para lançar uma versão nova: escreva um novo título no topo (sempre acima dos antigos) e salve.
 
+## 1.17.1
+- Player de vídeo: a barra de cima agora tem duas linhas, o nome do arquivo na primeira e os botões na segunda.
+
 ## 1.17.0
 - Vídeos antigos abrem no app: RMVB, RM, WMV, ASF, FLV, F4V, MPG, MPEG, VOB, M2TS, MTS, DIVX e OGV, com o motor do VLC.
 - MKV, AVI e outros que abriam sem som ou sem imagem passam sozinhos para o motor do VLC.

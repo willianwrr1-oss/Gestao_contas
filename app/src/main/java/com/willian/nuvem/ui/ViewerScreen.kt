@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -158,44 +161,75 @@ fun ViewerScreen(
         actionIconContentColor = androidx.compose.ui.graphics.Color.White
     ) else TopAppBarDefaults.topAppBarColors()
 
+    val actions: @Composable RowScope.() -> Unit = {
+        if (position != null) Text(position, style = MaterialTheme.typography.labelMedium)
+        FavoriteStar(account, file)
+        IconButton(onClick = { onPrev?.invoke() }, enabled = onPrev != null) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Anterior")
+        }
+        IconButton(onClick = { onNext?.invoke() }, enabled = onNext != null) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Próximo")
+        }
+        IconButton(onClick = {
+            scope.launch {
+                try {
+                    Downloader.save(provider, file) { }
+                    onMessage("Salvo em Downloads/Nuvem.")
+                } catch (e: Exception) {
+                    onMessage("Falha ao baixar: ${e.message}")
+                }
+            }
+        }) { Icon(Icons.Filled.Download, "Baixar") }
+        IconButton(onClick = {
+            scope.launch {
+                try {
+                    ExternalOpen.open(ctx, provider, file)
+                } catch (e: Exception) {
+                    onMessage("Não foi possível abrir: ${e.message}")
+                }
+            }
+        }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Abrir em outro app") }
+    }
+
     Scaffold(
         containerColor = if (kind == FileKind.VIDEO || kind == FileKind.IMAGE) androidx.compose.ui.graphics.Color.Black else MaterialTheme.colorScheme.background,
         topBar = {
             if (!immersive && !inPip) {
-                TopAppBar(
-                    colors = barColors,
-                    title = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
-                    actions = {
-                        if (position != null) Text(position, style = MaterialTheme.typography.labelMedium)
-                        FavoriteStar(account, file)
-                        IconButton(onClick = { onPrev?.invoke() }, enabled = onPrev != null) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Anterior")
-                        }
-                        IconButton(onClick = { onNext?.invoke() }, enabled = onNext != null) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Próximo")
-                        }
-                        IconButton(onClick = {
-                            scope.launch {
-                                try {
-                                    Downloader.save(provider, file) { }
-                                    onMessage("Salvo em Downloads/Nuvem.")
-                                } catch (e: Exception) {
-                                    onMessage("Falha ao baixar: ${e.message}")
-                                }
+                if (kind == FileKind.VIDEO) {
+                    // Vídeo: nome em uma linha própria e as ferramentas logo abaixo.
+                    CompositionLocalProvider(LocalContentColor provides androidx.compose.ui.graphics.Color.White) {
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .background(androidx.compose.ui.graphics.Color.Black)
+                                .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
+                                Text(
+                                    file.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(start = 4.dp, end = 12.dp)
+                                )
                             }
-                        }) { Icon(Icons.Filled.Download, "Baixar") }
-                        IconButton(onClick = {
-                            scope.launch {
-                                try {
-                                    ExternalOpen.open(ctx, provider, file)
-                                } catch (e: Exception) {
-                                    onMessage("Não foi possível abrir: ${e.message}")
-                                }
-                            }
-                        }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Abrir em outro app") }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                                content = actions
+                            )
+                        }
                     }
-                )
+                } else {
+                    TopAppBar(
+                        colors = barColors,
+                        title = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
+                        actions = actions
+                    )
+                }
             }
         }
     ) { pad ->
